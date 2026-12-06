@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import get_settings
-from app.routes import api, web
+from app.routes import api, content_api, web
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,11 +38,15 @@ def create_app() -> FastAPI:
                        https_only=s.cookie_secure, max_age=60 * 60 * 12)
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     app.include_router(api.router)
+    app.include_router(content_api.router)
     app.include_router(web.router)
 
     @app.exception_handler(401)
     async def _unauth(request: Request, exc):
         if request.url.path.startswith("/api/"):
+            if getattr(exc, "detail", None) == "invalid content token":
+                from fastapi.responses import JSONResponse
+                return JSONResponse({"detail": "invalid content token"}, status_code=401)
             from fastapi.responses import JSONResponse
             return JSONResponse({"detail": "owner login required"}, status_code=401)
         return RedirectResponse("/login", status_code=303)

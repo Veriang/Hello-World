@@ -45,6 +45,8 @@ class Rules:
     interest_min_purchases: int = 1               # CONFIRMED
     max_excluded_traffic_share: float = 0.30      # PROPOSED - above this, traffic data is not trusted
     max_active_organic_products: int = 1          # CONFIRMED - one product until pipeline is proven
+    # No physical inspection (owner decision) -> quality evidence must come from supplier data
+    evidence_required_before_organic: tuple = ("supplier_reliability", "refund_risk")  # PROPOSED
     min_extension_reason_chars: int = 30
     # 4. Capital protection (USD cents)
     max_total_experimental_ads_cents: int = 15_000
@@ -57,6 +59,7 @@ RULES = Rules()
 # Which owner rules are Claude's proposals still awaiting confirmation (shown in the dashboard)
 UNCONFIRMED = MappingProxyType({
     "max_ship_days": "Defines 'acceptable shipping times'",
+    "evidence_required_before_organic": "Real evidence on supplier reliability and refund risk before any content is made (replaces physical inspection)",
     "max_excluded_traffic_share": "If more than this share of sessions are bots/duplicates/internal, results are not trusted",
     "min_evidence_confidence_to_test": "Share of judgement criteria backed by real evidence before any test",
     "max_refund_rate_to_scale": "Defines 'acceptable refund rate'",

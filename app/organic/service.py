@@ -45,6 +45,11 @@ def start(db: Session, product: Product, actor: str = "owner") -> OrganicTest:
         raise OrganicError("score the product first (economics must pass before content is made)")
     if sc.knockouts:
         raise OrganicError("product fails kill rules: " + "; ".join(sc.knockouts))
+    missing = [k for k in RULES.evidence_required_before_organic
+               if (sc.breakdown or {}).get(k, {}).get("source", "none") in ("none", "simulated")]
+    if missing:
+        raise OrganicError("products are never inspected physically, so real evidence is required first for: "
+                           + ", ".join(m.replace("_", " ") for m in missing))
     if active_count(db) >= RULES.max_active_organic_products:
         raise OrganicError(f"only {RULES.max_active_organic_products} active organic test(s) allowed "
                            "until the production pipeline is proven")

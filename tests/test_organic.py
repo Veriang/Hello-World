@@ -112,11 +112,15 @@ def test_only_genuine_paid_organic_orders_count():
 
 
 # ---------- database lifecycle ----------
-def _product(db, name="Organizer", knockouts=()):
+REQ = ("supplier_reliability", "refund_risk")
+
+
+def _product(db, name="Organizer", knockouts=(), evidence=REQ):
     p = Product(name=name, category="Home organization")
     db.add(p)
     db.flush()
-    db.add(ProductScore(product_id=p.id, scoring_version="v1", total=70, confidence=0.3, breakdown={},
+    ev = {k: {"score": 7, "evidence": "supplier data", "source": "manual"} for k in evidence}
+    db.add(ProductScore(product_id=p.id, scoring_version="v1", total=70, confidence=0.3, breakdown=ev,
                         knockouts=list(knockouts), inputs={}))
     db.commit()
     db.refresh(p)
@@ -231,3 +235,10 @@ def test_green_does_not_request_or_spend_anything(db):
     org.evaluate(db, t.id)
     assert t.status == "green" and p.status == "shortlisted"
     assert db.query(Approval).count() == 0
+
+
+def test_supplier_evidence_required_because_products_are_never_inspected(db):
+    with pytest.raises(org.OrganicError, match="supplier reliability, refund risk"):
+        org.start(db, _product(db, evidence=()))
+    with pytest.raises(org.OrganicError, match="refund risk"):
+        org.start(db, _product(db, "b", evidence=("supplier_reliability",)))

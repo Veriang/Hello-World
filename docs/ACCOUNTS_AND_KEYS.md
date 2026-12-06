@@ -13,6 +13,7 @@ Nothing here is registered by the system. Each account creation is an approval i
 | Domain registrar | Store domain | 3 | ~$15/yr | either | — |
 | Meta Business + Ad account | Ads (+ Ad Library manual research) | 4 | ad spend | either | `META_ACCESS_TOKEN` |
 | TikTok Business / Ads | Ads, organic | 4 | ad spend | either | `TIKTOK_ACCESS_TOKEN` |
+| Content API token (self-generated) | Your external AI content system | now | free | you | `CONTENT_API_TOKEN_HASH` (hash only) |
 | Business email (domain) | Support | 5 | $0–6/mo | either | — |
 
 Security rules: keys only in `.env` / the host's secret manager, never in git, never shown in the

@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     auto_migrate: bool = True
 
+    # sha256 hex of the token used by the owner's external AI content system (scope: content only)
+    content_api_token_hash: str = ""
     anthropic_api_key: str = ""
     ai_monthly_limit_cents: int = 2_000
     cj_api_key: str = ""
@@ -29,6 +31,7 @@ class Settings(BaseSettings):
             "Shopify Admin API": bool(self.shopify_store_domain and self.shopify_admin_token),
             "Meta Marketing API": bool(self.meta_access_token),
             "TikTok API": bool(self.tiktok_access_token),
+            "AI content system (scoped token)": bool(self.content_api_token_hash),
         }
 
 

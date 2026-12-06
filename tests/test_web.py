@@ -101,7 +101,10 @@ def test_unevidenced_product_cannot_be_tested_via_dashboard(owner_client):
 def test_organic_flow_through_dashboard(owner_client, db):
     r = owner_client.post("/products", data={"name": "Drawer organizer", "category": "Home organization",
                                              "price": "39.99", "product_cost": "7", "shipping_cost": "5",
-                                             "ship_days_max": "6"}, follow_redirects=False)
+                                             "ship_days_max": "6",
+                                             "ev_supplier_reliability": "CJ supplier 4.8, 2k orders", "sc_supplier_reliability": "7",
+                                             "ev_refund_risk": "reviews: 3% damage complaints", "sc_refund_risk": "6"},
+                          follow_redirects=False)
     pid = int(r.headers["location"].rsplit("/", 1)[1])
     r = owner_client.post(f"/products/{pid}/organic", follow_redirects=False)
     assert r.status_code == 303

@@ -1,5 +1,12 @@
 # Development log
 
+## 2026-12-06 — Content system API + supplier evidence gate ✅
+- Owner: no physical inspection; owner builds the AI content-production system.
+- `/api/content` for that system: scoped token (hash in env), acts as `agent:content`, same provenance rules,
+  returns UTM links per creative. Cannot approve/extend/spend/see finances (tested).
+- Organic test start requires real evidence on supplier reliability + refund risk (proposed).
+- 103 tests passing.
+
 ## 2026-12-06 — Organic rules revised: diagnosis, traffic quality, AI content ✅
 - Confirmed: 250 genuine unique visitors, interest = 3 ATC / 2 checkouts / 1 purchase, PARKED status,
   one active product at a time.
