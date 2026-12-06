@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}
+<h1>Finance</h1>
+<div class="grid">{% for k in ['budget_cap','spent','committed','available','revenue_confirmed','pending_payouts','refunds_and_chargebacks','net_profit_confirmed'] %}
+<div class="card"><div class="k">{{ k.replace('_',' ') }}</div><div class="v">{{ fin[k]|usd }}</div></div>{% endfor %}</div>
+<p class="note"><b>Confirmed</b> = money actually moved. <b>Committed</b> = approved by you, not yet spent. <b>Pending payouts</b> are not spendable. Simulated entries are excluded from every total.</p>
+<h2>Ledger (audit trail)</h2><div class="scroll"><table><tr><th>Date</th><th>Kind</th><th>Category</th><th>Amount</th><th>Status</th><th>Description</th></tr>
+{% for e in entries %}<tr><td>{{ e.at.strftime('%Y-%m-%d') }}</td><td>{{ e.kind }}</td><td>{{ e.category }}</td><td>{{ e.amount_cents|usd }}</td><td>{{ e.status }}</td>
+<td>{{ e.description }} {% if e.is_simulated %}<span class="tag sim">SIMULATED</span>{% endif %}</td></tr>{% else %}<tr><td colspan="6">No money has moved.</td></tr>{% endfor %}</table></div>
+{% endblock %}

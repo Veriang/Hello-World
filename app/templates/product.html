@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}
+<h1>{{ p.name }} {% if p.is_simulated %}<span class="tag sim">SIMULATED</span>{% endif %} <span class="tag">{{ p.status }}</span></h1>
+<p>{{ p.description }}</p>
+{% if s %}{% set u = s.inputs.unit_economics %}
+<div class="grid">
+<div class="card"><div class="k">Opportunity score</div><div class="v">{{ s.total }}/100</div><div class="k">{{ s.inputs.label }}</div></div>
+<div class="card"><div class="k">Evidence confidence</div><div class="v">{{ (s.confidence*100)|round|int }}%</div></div>
+<div class="card"><div class="k">Landed cost</div><div class="v">${{ u.landed_cost }}</div></div>
+<div class="card"><div class="k">Contribution before ads</div><div class="v">${{ u.contribution_before_ads }}</div><div class="k">= break-even CPA</div></div>
+<div class="card"><div class="k">Break-even ROAS</div><div class="v">{{ u.break_even_roas or 'never' }}</div></div>
+<div class="card"><div class="k">Contribution after ads</div><div class="v {{ 'ok' if u.profitable else 'bad' }}">{{ ('$' ~ u.contribution_after_ads) if u.contribution_after_ads else '—' }}</div><div class="k">{{ (u.contribution_margin_pct ~ '% margin') if u.contribution_margin_pct else 'no CPA assumed' }}</div></div>
+</div>
+{% if s.knockouts %}<h2>Knockouts</h2><ul>{% for k in s.knockouts %}<li class="bad">{{ k }}</li>{% endfor %}</ul>{% endif %}
+<h2>Score breakdown</h2><div class="scroll"><table><tr><th>Criterion</th><th>Weight</th><th>Score</th><th>Evidence</th><th>Source</th></tr>
+{% for k, b in s.breakdown.items() %}<tr><td>{{ k.replace('_',' ') }}</td><td>{{ b.weight }}</td><td>{{ b.score }}</td>
+<td class="{{ 'warn' if b.source=='none' }}">{{ b.evidence }}</td><td>{% if b.source=='simulated' %}<span class="tag sim">simulated</span>{% else %}{{ b.source }}{% endif %}</td></tr>{% endfor %}</table></div>
+<h2>Unit economics (per order)</h2><div class="scroll"><table>{% for k, v in u.items() %}<tr><td>{{ k.replace('_',' ') }}</td><td>{{ v }}</td></tr>{% endfor %}</table></div>
+<p class="k">Scoring {{ s.scoring_version }} · {{ s.at.strftime('%Y-%m-%d %H:%M UTC') }}</p>
+{% endif %}{% endblock %}

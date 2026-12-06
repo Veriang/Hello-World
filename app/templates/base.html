@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}AI Dropshipping OS{% endblock %}</title><link rel="stylesheet" href="/static/app.css"></head><body>
+<header><b>AI Dropshipping OS</b>{% if pending %}<a href="/approvals" style="color:#ffd166">{{ pending }} pending approval{{ 's' if pending>1 }}</a>{% endif %}
+<form method="post" action="/logout"><button class="ghost">Log out</button></form></header>
+<nav>{% for href, label in nav %}<a href="{{ href }}" class="{{ 'on' if path==href or (href!='/' and path.startswith(href)) }}">{{ label }}</a>{% endfor %}</nav>
+<main>{% block body %}{% endblock %}</main></body></html>

@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}
+<h1>AI activity</h1>
+<h2>Agent runs</h2><div class="scroll"><table><tr><th>Started</th><th>Agent</th><th>Task</th><th>Status</th><th>Result / error</th></tr>
+{% for r in runs %}<tr><td>{{ r.started_at.strftime('%m-%d %H:%M') }}</td><td>{{ r.agent }}</td><td>{{ r.task }}</td><td class="{{ 'bad' if r.status=='error' }}">{{ r.status }}</td><td>{{ r.error or r.result }}</td></tr>{% else %}<tr><td colspan="5">None.</td></tr>{% endfor %}</table></div>
+<h2>Audit log</h2><div class="scroll"><table><tr><th>When</th><th>Actor</th><th>Action</th><th>Outcome</th><th>Detail</th></tr>
+{% for l in logs %}<tr><td>{{ l.at.strftime('%m-%d %H:%M:%S') }}</td><td>{{ l.actor }}</td><td>{{ l.action }}</td>
+<td class="{{ 'bad' if l.outcome in ['denied','prohibited'] else '' }}">{{ l.outcome }}</td><td><code>{{ l.detail|tojson }}</code></td></tr>{% endfor %}</table></div>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}{% set f = brief.finance %}
+<h1>Overview</h1>
+<div class="grid">
+<div class="card"><div class="k">Available capital</div><div class="v">{{ f.available|usd }}</div><div class="k">of {{ f.budget_cap|usd }} cap</div></div>
+<div class="card"><div class="k">Spent (confirmed)</div><div class="v">{{ f.spent|usd }}</div><div class="k">+ {{ f.committed|usd }} committed</div></div>
+<div class="card"><div class="k">Revenue (confirmed)</div><div class="v">{{ f.revenue_confirmed|usd }}</div><div class="k">{{ f.pending_payouts|usd }} pending payout</div></div>
+<div class="card"><div class="k">Net profit (confirmed)</div><div class="v {{ 'bad' if f.net_profit_confirmed<0 else 'ok' }}">{{ f.net_profit_confirmed|usd }}</div></div>
+<div class="card"><div class="k">Orders</div><div class="v">0</div><div class="k">Stage 5</div></div>
+<div class="card"><div class="k">Pending approvals</div><div class="v">{{ brief.pending_approvals }}</div></div>
+</div>
+<p class="note">Revenue is never counted as available capital. Money becomes spendable only after it is paid out, net of fees and refunds.</p>
+{% if brief.issues %}<h2>Issues</h2><ul>{% for i in brief.issues %}<li class="warn">{{ i }}</li>{% endfor %}</ul>{% endif %}
+<h2>Top opportunities</h2>
+{% if brief.top_products %}<div class="scroll"><table><tr><th>Product</th><th>Score</th><th>Evidence confidence</th><th>Verdict</th></tr>
+{% for t in brief.top_products %}<tr><td><a href="/products/{{ t.product_id }}">{{ t.name }}</a> {% if t.simulated %}<span class="tag sim">SIMULATED</span>{% endif %}</td>
+<td>{{ t.score }}</td><td>{{ (t.confidence*100)|round|int }}%</td><td>{{ t.label }}</td></tr>{% endfor %}</table></div>
+{% else %}<p>No products researched yet. <a href="/products">Add one</a>.</p>{% endif %}
+{% if brief.recent_errors %}<h2>Recent agent errors</h2><ul>{% for e in brief.recent_errors %}<li class="bad">{{ e }}</li>{% endfor %}</ul>{% endif %}
+{% endblock %}

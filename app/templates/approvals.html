@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block body %}
+<h1>Approval queue</h1>
+<p class="note">Available capital: <b>{{ fin.available|usd }}</b>. Approving a spend reserves the money immediately; agents can only execute exactly what you approved, once.</p>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+{% for a in rows %}<div class="card" style="margin-bottom:.6rem">
+<b>#{{ a.id }} {{ a.action }}</b> <span class="tag">{{ a.status }}</span> {% if a.amount_cents %}<b>{{ a.amount_cents|usd }}</b> → leaves {{ (fin.available - a.amount_cents)|usd }}{% endif %}
+<div class="k">by {{ a.requested_by }} · {{ a.created_at.strftime('%Y-%m-%d %H:%M') }}</div>
+{% if a.reason %}<p><b>Why:</b> {{ a.reason }}<br><b>Expected benefit:</b> {{ a.expected_benefit }}<br><b>Downside risk:</b> {{ a.downside_risk }}</p>{% endif %}
+<details><summary>Exact payload</summary><pre style="white-space:pre-wrap">{{ a.payload|tojson(indent=2) }}</pre></details>
+{% if a.status=='pending' %}<form method="post" action="/approvals/{{ a.id }}" class="row" style="margin-top:.5rem">
+<input name="note" placeholder="note (optional)"><select name="category">{% for c in ['infrastructure','domain','software','samples','marketing','reserve','other'] %}<option>{{ c }}</option>{% endfor %}</select>
+<button name="decision" value="approve">Approve</button><button name="decision" value="reject" class="red">Reject</button></form>
+{% elif a.decision_note %}<p class="k">Note: {{ a.decision_note }}</p>{% endif %}
+</div>{% else %}<p>No approval requests.</p>{% endfor %}
+{% endblock %}

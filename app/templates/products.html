@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block body %}
+<h1>Product research</h1>
+<div class="scroll"><table><tr><th>Product</th><th>Status</th><th>Score</th><th>Confidence</th><th>Break-even ROAS</th></tr>
+{% for p in products %}{% set s = p.scores[0] if p.scores else None %}
+<tr><td><a href="/products/{{ p.id }}">{{ p.name }}</a> {% if p.is_simulated %}<span class="tag sim">SIMULATED</span>{% endif %}<div class="k">{{ p.category }}</div></td>
+<td><span class="tag">{{ p.status }}</span></td><td>{{ s.total if s else '—' }}</td><td>{{ ((s.confidence*100)|round|int ~ '%') if s else '—' }}</td>
+<td>{{ s.inputs.unit_economics.break_even_roas if s and s.inputs.unit_economics.break_even_roas else ('never' if s else '—') }}</td></tr>
+{% else %}<tr><td colspan="5">Nothing yet.</td></tr>{% endfor %}</table></div>
+
+<h2>Add &amp; score a product</h2>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<form method="post" class="card">
+<div class="row"><label>Name<input name="name" required></label><label>Category<input name="category"></label></div>
+<label>Description<textarea name="description" rows="2"></textarea></label>
+<div class="row">
+<label>Selling price $<input name="price" inputmode="decimal" required></label>
+<label>Supplier unit cost $<input name="product_cost" inputmode="decimal" required></label>
+<label>Shipping to US $<input name="shipping_cost" inputmode="decimal" required></label>
+<label>Max ship days<input name="ship_days_max" inputmode="numeric"></label>
+<label>Expected CPA $ <input name="cpa" inputmode="decimal" placeholder="ad cost per order"></label>
+<label>Refund rate<input name="refund_rate" value="0.05" inputmode="decimal"></label></div>
+<h2>Evidence (0–10, higher = better). Leave evidence blank if you have none — it will be scored pessimistically.</h2>
+{% for k in criteria %}<div class="crit"><span>{{ k.replace('_',' ') }} <span class="k">w{{ weights[k] }}</span></span>
+<input name="sc_{{ k }}" type="number" min="0" max="10" step="0.5" value="5"><input type="text" name="ev_{{ k }}" placeholder="evidence: link, metric, observation"></div>{% endfor %}
+<label>Risk flags (any of these rejects the product)</label>
+<select name="flags" multiple size="4"><option value="trademark_risk">Trademark / brand risk</option><option value="counterfeit_risk">Counterfeit risk</option>
+<option value="safety_cert_missing">Safety certification missing</option><option value="misleading_claims">Needs misleading claims to sell</option></select>
+<label><input type="checkbox" name="is_simulated" style="width:auto"> This is SIMULATED / example data</label>
+<p><button>Score product</button></p></form>
+{% endblock %}

@@ -1,0 +1,37 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    secret_key: str = "dev-insecure-change-me"
+    owner_password_hash: str = ""
+    database_url: str = "sqlite:///./data/business.db"
+    budget_cap_cents: int = 50_000
+    cookie_secure: bool = False
+    auto_migrate: bool = True
+
+    anthropic_api_key: str = ""
+    ai_monthly_limit_cents: int = 2_000
+    cj_api_key: str = ""
+    shopify_store_domain: str = ""
+    shopify_admin_token: str = ""
+    meta_access_token: str = ""
+    tiktok_access_token: str = ""
+
+    def integration_status(self) -> dict[str, bool]:
+        """Which integrations are configured. Never returns secret values."""
+        return {
+            "Anthropic (Claude API)": bool(self.anthropic_api_key),
+            "CJdropshipping API": bool(self.cj_api_key),
+            "Shopify Admin API": bool(self.shopify_store_domain and self.shopify_admin_token),
+            "Meta Marketing API": bool(self.meta_access_token),
+            "TikTok API": bool(self.tiktok_access_token),
+        }
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,39 @@
+# Development log
+
+## 2026-12-06 — Stage 1: Foundation ✅
+
+### Built and tested (42 automated tests passing; dashboard verified in a real browser at phone width)
+- **Permission gate** (`app/permissions.py`): 3 levels hardcoded in an immutable map; unknown actions
+  denied; Level 3 blocked even with an approval; Level 2 approvals single-use and bound to the exact
+  action + payload + amount; money re-checked at approval and execution.
+- **Approval queue**: dashboard + API approve/reject, every decision audited.
+- **Budget ledger** (`app/ledger.py`): integer cents; committed vs confirmed; revenue and pending
+  payouts never counted as available capital; simulated entries excluded from totals.
+- **Audit log**: append-only record of every gate decision and owner decision.
+- **Unit economics** (`app/finance/unit_economics.py`): gross profit, contribution before/after ads,
+  break-even CPA and ROAS, price-for-target-margin. Verified against a hand calculation.
+- **Scoring engine v1** (`app/research/scoring.py`): 0–100, 11 weighted criteria, evidence required,
+  confidence score, hard knockouts (prohibited categories, IP/safety flags, <10% margin, >15-day shipping).
+- **Agent framework**: base agent acts only through the gate and only within its role; runs logged.
+  Product Research agent (scores & persists) and CEO agent (deterministic daily brief).
+- **Dashboard**: overview, research (add & score products), product report, approvals, finance,
+  AI activity, settings (connection status, limits, permission matrix). Unbuilt sections say so.
+- **Auth**: single owner, bcrypt, signed cookie, login rate limit.
+- **Ops**: Alembic migrations, backup/restore script with integrity check, `.env.example`.
+
+### Decisions
+- Server-rendered dashboard inside FastAPI instead of a separate Next.js app (one deployable, cheaper).
+- SQLite now, Postgres-ready. No Celery.
+- Research engine designed around CJ API + Claude web research + owner evidence, because Meta Ad
+  Library API excludes US commercial ads and TikTok/Google Trends/Amazon lack open APIs (see ARCHITECTURE.md).
+
+### Pending / next (Stage 2)
+- [ ] CJdropshipping adapter (needs `CJ_API_KEY`)
+- [ ] Claude research agent with per-run and monthly cost caps (needs `ANTHROPIC_API_KEY`)
+- [ ] Supplier comparison view (≥3 offers), competitor reports, daily top-10
+- [ ] Record product test outcomes and compare to scores (learning loop)
+- [ ] Owner UI to change budget cap (function exists; deliberately no UI yet)
+
+### Blockers needing the owner
+- API keys above.
+- Business structure & US address questions (docs/BUSINESS_STRUCTURE.md).
