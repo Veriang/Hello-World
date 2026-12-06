@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block body %}
 <h1>{{ p.name }} {% if p.is_simulated %}<span class="tag sim">SIMULATED</span>{% endif %} <span class="tag">{{ p.status }}</span></h1>
 <p>{{ p.description }}</p>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
 {% if s %}{% set u = s.inputs.unit_economics %}
 <div class="grid">
 <div class="card"><div class="k">Opportunity score</div><div class="v">{{ s.total }}/100</div><div class="k">{{ s.inputs.label }}</div></div>
@@ -15,5 +16,13 @@
 {% for k, b in s.breakdown.items() %}<tr><td>{{ k.replace('_',' ') }}</td><td>{{ b.weight }}</td><td>{{ b.score }}</td>
 <td class="{{ 'warn' if b.source=='none' }}">{{ b.evidence }}</td><td>{% if b.source=='simulated' %}<span class="tag sim">simulated</span>{% else %}{{ b.source }}{% endif %}</td></tr>{% endfor %}</table></div>
 <h2>Unit economics (per order)</h2><div class="scroll"><table>{% for k, v in u.items() %}<tr><td>{{ k.replace('_',' ') }}</td><td>{{ v }}</td></tr>{% endfor %}</table></div>
+<h2>Tests</h2>
+{% for t in p.tests %}<p><a href="/tests/{{ t.id }}">Test #{{ t.id }}</a> <span class="tag">{{ t.verdict }}</span> {{ t.ad_spend_cents|usd }} spent, {{ t.orders }} orders</p>{% endfor %}
+<form method="post" action="/products/{{ p.id }}/plan-test" class="card">
+<b>Plan a test</b> <span class="k">— the plan is checked against your kill rules and frozen; launching needs your approval of the ad budget.</span>
+<div class="row"><label>Target CPA $ (blank = 70% of break-even)<input name="target_cpa" inputmode="decimal"></label>
+<label>Max budget $ (blank = $50 cap)<input name="budget" inputmode="decimal"></label></div>
+{% if p.tests %}<label>Re-test justification (what is materially different?)<textarea name="retest_justification" rows="2"></textarea></label>{% endif %}
+<p><button>Create test plan</button></p></form>
 <p class="k">Scoring {{ s.scoring_version }} · {{ s.at.strftime('%Y-%m-%d %H:%M UTC') }}</p>
 {% endif %}{% endblock %}

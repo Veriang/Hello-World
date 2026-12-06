@@ -129,8 +129,20 @@ class ProductTest(Base):
     orders: Mapped[int] = mapped_column(Integer, default=0)
     revenue_cents: Mapped[int] = mapped_column(Integer, default=0)
     contribution_cents: Mapped[int] = mapped_column(Integer, default=0)
-    verdict: Mapped[str] = mapped_column(String(16), default="running")  # running|pass|fail|inconclusive
+    # planned|pending_approval|approved|running|killed|inconclusive|scale_review|rejected
+    verdict: Mapped[str] = mapped_column(String(16), default="planned")
     failure_reasons: Mapped[list] = mapped_column(JSON, default=list)
+    # Frozen plan: the numbers and stop conditions agreed BEFORE any money was spent
+    rules_version: Mapped[str] = mapped_column(String(32), default="")
+    plan: Mapped[dict] = mapped_column(JSON, default=dict)
+    plan_hash: Mapped[str] = mapped_column(String(64), default="")
+    max_budget_cents: Mapped[int] = mapped_column(Integer, default=0)
+    approval_id: Mapped[int | None] = mapped_column(ForeignKey("approvals.id"), nullable=True)
+    continuation_approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    continuation_evidence: Mapped[str] = mapped_column(Text, default="")
+    retest_justification: Mapped[str] = mapped_column(Text, default="")
+    last_decision: Mapped[str] = mapped_column(String(24), default="")
+    last_decision_reasons: Mapped[list] = mapped_column(JSON, default=list)
     product: Mapped[Product] = relationship(back_populates="tests")
 
 

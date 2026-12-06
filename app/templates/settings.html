@@ -4,6 +4,8 @@
 <p class="k">Keys are read from environment variables only and are never displayed.</p>
 <h2>Financial limits</h2><div class="grid"><div class="card"><div class="k">Budget cap</div><div class="v">{{ cap|usd }}</div></div>
 <div class="card"><div class="k">AI API monthly limit</div><div class="v">{{ ai_limit|usd }}</div></div></div>
+<h2>Owner kill / scaling / capital rules ({{ rules_version }})</h2>
+<div class="scroll"><table>{% for k, v in rules.items() %}<tr><td>{{ k.replace('_',' ') }}</td><td>{{ v }}</td><td>{% if k in unconfirmed %}<span class="tag sim">Claude's proposal – confirm</span> {{ unconfirmed[k] }}{% endif %}</td></tr>{% endfor %}</table></div>
 <h2>Permission matrix (read-only, enforced in backend code)</h2><div class="scroll"><table><tr><th>Action</th><th>Level</th></tr>
 {% for a, l in actions %}<tr><td>{{ a }}</td><td class="{{ 'bad' if l==3 else ('warn' if l==2 else 'ok') }}">{{ ['','1 · automatic','2 · needs approval','3 · prohibited'][l] }}</td></tr>{% endfor %}</table></div>
 {% endblock %}

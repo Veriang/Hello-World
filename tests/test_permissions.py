@@ -92,8 +92,8 @@ def test_cannot_request_more_than_available(db):
 
 def test_approvals_cannot_jointly_exceed_budget(db):
     g = Gate(db)
-    a = g.check("agent:x", "ads.launch", {"c": 1}, amount_cents=30000, **MONEY)
-    b = g.check("agent:x", "ads.launch", {"c": 2}, amount_cents=30000, **MONEY)
+    a = g.check("agent:x", "spend.money", {"c": 1}, amount_cents=30000, **MONEY)
+    b = g.check("agent:x", "spend.money", {"c": 2}, amount_cents=30000, **MONEY)
     decide(db, a.approval_id, True)
     with pytest.raises(BudgetExceeded):
         decide(db, b.approval_id, True)

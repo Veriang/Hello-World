@@ -63,6 +63,12 @@ ACTIONS = MappingProxyType({
     "permissions.modify": Level.PROHIBITED,
 })
 
+# Spend that accrues over time (ads): the reservation stays 'committed' after launch and is
+# settled to the real amount when the test ends.
+ACCRUING_ACTIONS = frozenset({"ads.launch"})
+# Refunds are what the emergency reserve exists for; everything else must leave it untouched.
+RESERVE_EXEMPT = frozenset({"refund.issue"})
+
 # Level 2 actions that move money must carry an amount and justification.
 MONEY_ACTIONS = frozenset({"spend.money", "ads.launch", "supplier.order_sample",
                            "supplier.place_order", "refund.issue", "account.register"})
@@ -141,11 +147,11 @@ class Gate:
                 audit.record(self.db, actor, action, "denied", why="missing financial justification")
                 self.db.commit()
                 raise ApprovalInvalid("money actions need reason, expected_benefit and downside_risk")
-            if amount_cents > ledger.available_cents(self.db):
-                audit.record(self.db, actor, action, "denied", why="exceeds available budget",
-                             amount_cents=amount_cents)
+            problem = capital_problem(self.db, action, amount_cents, include_pending=True)
+            if problem:
+                audit.record(self.db, actor, action, "denied", why=problem, amount_cents=amount_cents)
                 self.db.commit()
-                raise BudgetExceeded(f"{amount_cents} > available {ledger.available_cents(self.db)}")
+                raise BudgetExceeded(problem)
             appr = Approval(requested_by=actor, action=action, payload=payload, payload_hash=h,
                             amount_cents=amount_cents, reason=reason,
                             expected_benefit=expected_benefit, downside_risk=downside_risk)
@@ -170,7 +176,7 @@ class Gate:
             self.db.commit()
             raise ApprovalInvalid(problem)
 
-        if amount_cents:
+        if amount_cents and action not in ACCRUING_ACTIONS:
             # Approval reserved the money as 'committed'; convert it to confirmed spend.
             ledger.confirm_commitment(self.db, appr)
         appr.status = "executed"
@@ -178,6 +184,29 @@ class Gate:
         audit.record(self.db, actor, action, "allowed", approval_id=appr.id, amount_cents=amount_cents)
         self.db.commit()
         return GateResult(True, "allowed", appr.id)
+
+
+def capital_problem(db: Session, action: str, amount_cents: int, *, include_pending: bool) -> str | None:
+    """Owner capital-protection rules. Returns why the amount is not allowed, or None."""
+    from sqlalchemy import func, select
+    from app.testing.rules import RULES
+    if amount_cents <= 0:
+        return None
+    available = ledger.available_cents(db)
+    if amount_cents > available:
+        return f"${amount_cents/100:.2f} exceeds available capital ${available/100:.2f}"
+    if action not in RESERVE_EXEMPT and available - amount_cents < RULES.emergency_reserve_cents:
+        return (f"would leave ${(available-amount_cents)/100:.2f}, below the protected emergency "
+                f"reserve ${RULES.emergency_reserve_cents/100:.2f}")
+    if action == "ads.launch":
+        used = ledger.ads_test_total_cents(db)
+        if include_pending:
+            used += int(db.scalar(select(func.coalesce(func.sum(Approval.amount_cents), 0)).where(
+                Approval.action == "ads.launch", Approval.status == "pending")))
+        if used + amount_cents > RULES.max_total_experimental_ads_cents:
+            return (f"experimental ad budget: ${used/100:.2f} already used/reserved + "
+                    f"${amount_cents/100:.2f} > ${RULES.max_total_experimental_ads_cents/100:.2f} cap")
+    return None
 
 
 # ---- Owner decisions (only callable from authenticated owner routes) ----
@@ -189,12 +218,12 @@ def decide(db: Session, approval_id: int, approve: bool, note: str = "", categor
     if appr.status != "pending":
         raise ApprovalInvalid(f"already {appr.status}")
     if approve and appr.amount_cents:
-        if appr.amount_cents > ledger.available_cents(db):
-            audit.record(db, "owner", appr.action, "denied", why="budget no longer covers this",
-                         approval_id=appr.id)
+        problem = capital_problem(db, appr.action, appr.amount_cents, include_pending=False)
+        if problem:
+            audit.record(db, "owner", appr.action, "denied", why=problem, approval_id=appr.id)
             db.commit()
-            raise BudgetExceeded("available budget no longer covers this request")
-        ledger.commit_for_approval(db, appr, category)
+            raise BudgetExceeded(problem)
+        ledger.commit_for_approval(db, appr, "ads_test" if appr.action == "ads.launch" else category)
     appr.status = "approved" if approve else "rejected"
     appr.decided_at = datetime.now(UTC)
     appr.decided_by = "owner"

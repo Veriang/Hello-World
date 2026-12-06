@@ -34,10 +34,23 @@ def test_prohibited_category_knocked_out():
     assert r.knockouts and r.total <= KNOCKOUT_CAP and r.label == "rejected"
 
 
-def test_thin_margin_knocked_out():
-    thin = UnitInputs(price=D("19.99"), product_cost=D("6"), shipping_cost=D("5"), cpa=D("6"))
+def test_low_break_even_cpa_knocked_out():
+    # 35% margin before ads passes, but $7 break-even CPA cannot support real ad costs
+    cheap = UnitInputs(price=D("19.99"), product_cost=D("6"), shipping_cost=D("5"), cpa=D("6"))
+    r = score(ScoreInput("Gadget", "home", cheap, 7, full_evidence(10)))
+    assert any("break-even CPA" in k for k in r.knockouts)
+
+
+def test_margin_below_25_pct_before_ads_knocked_out():
+    thin = UnitInputs(price=D("60"), product_cost=D("30"), shipping_cost=D("12"))
     r = score(ScoreInput("Gadget", "home", thin, 7, full_evidence(10)))
-    assert any("contribution margin" in k for k in r.knockouts)
+    assert any("before ads" in k for k in r.knockouts)
+
+
+def test_loss_at_assumed_cpa_knocked_out():
+    u = UnitInputs(price=D("34.99"), product_cost=D("6"), shipping_cost=D("4"), cpa=D("25"))
+    r = score(ScoreInput("Gadget", "home", u, 7, full_evidence(10)))
+    assert any("per order at the assumed CPA" in k for k in r.knockouts)
 
 
 def test_slow_shipping_knocked_out():

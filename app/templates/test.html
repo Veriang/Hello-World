@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block body %}{% set pl = t.plan %}
+<h1>Test #{{ t.id }}: <a href="/products/{{ p.id }}">{{ p.name }}</a> <span class="tag">{{ t.verdict }}</span></h1>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<div class="grid">
+<div class="card"><div class="k">Selling price</div><div class="v">${{ pl.selling_price }}</div></div>
+<div class="card"><div class="k">Landed cost</div><div class="v">${{ pl.landed_cost }}</div></div>
+<div class="card"><div class="k">Payment fees</div><div class="v">${{ pl.payment_fees }}</div></div>
+<div class="card"><div class="k">Break-even CPA</div><div class="v">${{ pl.break_even_cpa }}</div></div>
+<div class="card"><div class="k">Target CPA</div><div class="v">${{ pl.target_cpa }}</div></div>
+<div class="card"><div class="k">Break-even / target ROAS</div><div class="v">{{ pl.break_even_roas }} / {{ pl.target_roas }}</div></div>
+<div class="card"><div class="k">Max test budget</div><div class="v">${{ pl.max_test_budget }}</div></div>
+<div class="card"><div class="k">Spent / orders</div><div class="v">{{ t.ad_spend_cents|usd }} / {{ t.orders }}</div></div>
+</div>
+<h2>Stop conditions (frozen {{ t.rules_version }})</h2><ol>{% for c in pl.stop_conditions %}<li>{{ c }}</li>{% endfor %}</ol>
+<p class="k">Plan fingerprint {{ t.plan_hash[:16] }}… — any change to the plan is detected and blocks evaluation.</p>
+{% if t.last_decision %}<h2>Latest decision: <span class="{{ 'bad' if t.last_decision=='kill' else '' }}">{{ t.last_decision }}</span></h2><ul>{% for r in t.last_decision_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+{% if t.continuation_evidence %}<p class="note">Owner continuation evidence: {{ t.continuation_evidence }}</p>{% endif %}
+
+{% if t.verdict == 'pending_approval' %}
+  {% if appr and appr.status == 'approved' %}<form method="post" action="/tests/{{ t.id }}/start"><p class="note">Budget approved. Launch the ads in the ad platform exactly as planned, then mark it running.</p><button>Mark test as running</button></form>
+  {% else %}<p class="note">Waiting for your approval of the ad budget in <a href="/approvals">Approvals</a> (#{{ t.approval_id }}).</p>{% endif %}
+{% elif t.verdict == 'running' %}
+<form method="post" action="/tests/{{ t.id }}/results" class="card"><b>Enter cumulative results</b> <span class="k">(purchases = verified paid orders only; clicks are not accepted)</span>
+<div class="row"><label>Total ad spend $<input name="spend" inputmode="decimal" required></label><label>Verified purchases<input name="purchases" inputmode="numeric" value="{{ t.orders }}"></label>
+<label>Revenue $<input name="revenue" inputmode="decimal"></label></div><p><button>Record &amp; evaluate</button></p></form>
+{% elif t.verdict == 'killed' and t.orders == 0 and not t.continuation_approved and t.ad_spend_cents < t.max_budget_cents %}
+<form method="post" action="/tests/{{ t.id }}/continue" class="card"><b>Owner exception (once per test)</b><p class="k">Only with strong evidence of qualified purchase intent (e.g. checkouts started). Clicks and engagement do not qualify. Cannot exceed the original budget.</p>
+<textarea name="evidence" rows="3" placeholder="Evidence…"></textarea><p><button class="red">Approve continuing to ${{ pl.max_test_budget }}</button></p></form>
+{% endif %}
+{% endblock %}

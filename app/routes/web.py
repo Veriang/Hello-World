@@ -14,6 +14,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import AgentRun, Approval, AuditLog, LedgerEntry, Product
 from app.research.scoring import JUDGEMENT_CRITERIA, WEIGHTS
+from app.testing.rules import RULES, RULES_VERSION, UNCONFIRMED
 from app.services import CriterionIn, ProductIn, create_and_score, dec
 
 router = APIRouter()
@@ -69,7 +70,8 @@ def logout(request: Request):
 
 @router.get("/", response_class=HTMLResponse, dependencies=owner)
 def overview(request: Request, db: Session = Depends(get_db)):
-    return render(request, "overview.html", db=db, brief=CEOAgent(db).daily_brief())
+    return render(request, "overview.html", db=db, brief=CEOAgent(db).daily_brief(),
+                  ads_used=ledger.ads_test_total_cents(db), rules=RULES)
 
 
 @router.get("/products", response_class=HTMLResponse, dependencies=owner)
@@ -109,7 +111,7 @@ def product_detail(pid: int, request: Request, db: Session = Depends(get_db)):
     p = db.get(Product, pid)
     if not p:
         return RedirectResponse("/products", status_code=303)
-    return render(request, "product.html", db=db, p=p, s=p.scores[0] if p.scores else None)
+    return render(request, "product.html", db=db, p=p, s=p.scores[0] if p.scores else None, error=None)
 
 
 @router.get("/approvals", response_class=HTMLResponse, dependencies=owner)
@@ -147,7 +149,8 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
     s = get_settings()
     return render(request, "settings.html", db=db, integrations=s.integration_status(),
                   actions=sorted(permissions.ACTIONS.items(), key=lambda kv: (kv[1], kv[0])),
-                  cap=ledger.budget_cap_cents(db), ai_limit=s.ai_monthly_limit_cents)
+                  cap=ledger.budget_cap_cents(db), ai_limit=s.ai_monthly_limit_cents,
+                  rules=RULES.__dict__, rules_version=RULES_VERSION, unconfirmed=UNCONFIRMED)
 
 
 @router.get("/{section}", response_class=HTMLResponse, dependencies=owner)
@@ -156,3 +159,62 @@ def not_built(section: str, request: Request, db: Session = Depends(get_db)):
         return RedirectResponse("/", status_code=303)
     title, stage = NOT_BUILT[section]
     return render(request, "not_built.html", db=db, title=title, stage=stage)
+
+
+# ---------------- Product tests (kill rules) ----------------
+from decimal import Decimal  # noqa: E402
+
+from app.finance.unit_economics import UnitInputs  # noqa: E402
+from app.models import ProductTest  # noqa: E402
+from app.testing import service as tests_svc  # noqa: E402
+from app.testing.plan import PlanRejected  # noqa: E402
+
+
+def _unit_from_score(s) -> tuple[UnitInputs, int | None]:
+    u = s.inputs["unit"]
+    return (UnitInputs(price=Decimal(u["price"]), product_cost=Decimal(u["product_cost"]),
+                       shipping_cost=Decimal(u["shipping_cost"]), refund_rate=Decimal(u["refund_rate"])),
+            s.inputs.get("ship_days_max"))
+
+
+@router.post("/products/{pid}/plan-test", dependencies=owner)
+def plan_test(pid: int, request: Request, target_cpa: str = Form(""), budget: str = Form(""),
+              retest_justification: str = Form(""), db: Session = Depends(get_db)):
+    p = db.get(Product, pid)
+    if not p or not p.scores:
+        return RedirectResponse("/products", status_code=303)
+    unit, days = _unit_from_score(p.scores[0])
+    try:
+        t = tests_svc.create_plan(db, p, unit, days, target_cpa=dec(target_cpa), budget=dec(budget),
+                                  retest_justification=retest_justification)
+    except PlanRejected as e:
+        return render(request, "product.html", db=db, p=p, s=p.scores[0], error="Test refused: " + "; ".join(e.reasons))
+    except (tests_svc.TestStateError, permissions.PermissionError_, ValueError) as e:
+        return render(request, "product.html", db=db, p=p, s=p.scores[0], error=str(e))
+    return RedirectResponse(f"/tests/{t.id}", status_code=303)
+
+
+@router.get("/tests/{tid}", response_class=HTMLResponse, dependencies=owner)
+def test_page(tid: int, request: Request, db: Session = Depends(get_db), error: str | None = None):
+    t = db.get(ProductTest, tid)
+    if not t:
+        return RedirectResponse("/products", status_code=303)
+    appr = db.get(Approval, t.approval_id) if t.approval_id else None
+    return render(request, "test.html", db=db, t=t, p=t.product, appr=appr, error=error)
+
+
+@router.post("/tests/{tid}/{op}", dependencies=owner)
+def test_op(tid: int, op: str, request: Request, db: Session = Depends(get_db),
+            spend: str = Form(""), purchases: str = Form("0"), revenue: str = Form("0"),
+            evidence: str = Form("")):
+    try:
+        if op == "start":
+            tests_svc.start(db, tid)
+        elif op == "results":
+            tests_svc.record_results(db, tid, spend_cents=int(dec(spend) * 100), purchases=int(purchases or 0),
+                                     revenue_cents=int(dec(revenue, "0") * 100))
+        elif op == "continue":
+            tests_svc.owner_continue(db, tid, evidence)
+    except (tests_svc.TestStateError, permissions.PermissionError_, ValueError, TypeError) as e:
+        return test_page(tid, request, db, error=str(e))
+    return RedirectResponse(f"/tests/{tid}", status_code=303)

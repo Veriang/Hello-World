@@ -1,5 +1,21 @@
 # Development log
 
+## 2026-12-06 — Owner kill rules, test planning, capital protection ✅
+- `app/testing/rules.py`: owner rules as immutable code (version `owner-2026-12-06`).
+- `app/testing/plan.py`: mandatory test plan (all 8 required figures + stop conditions),
+  kill evaluator with no click/engagement inputs, scaling gate.
+- `app/testing/service.py`: plan → approval → launch → cumulative results → automatic kill/inconclusive/
+  scale-review; ledger settles the real spend and releases the rest; owner continuation exception (once,
+  written evidence); re-test requires a justification; plan fingerprint detects tampering.
+- Gate: $100 reserve protected (refunds exempt), $150 total experimental ads cap, including pending requests.
+- Scoring knockouts now come from the owner's product kill rules (25% margin before ads, break-even CPA ≥ $15).
+- Added: no real-money test on simulated products or products below 60% evidence confidence.
+- Dashboard: plan-a-test on product page, test page, rules table in Settings, ad budget on Overview.
+- Migration 0002 (tested up/down with existing rows). 71 tests passing; full flow verified in a browser.
+- Docs: `docs/KILL_RULES.md`, `docs/PRODUCT_SELECTION.md`, budget updated.
+- **Awaiting owner confirmation:** $15 min break-even CPA, 15-day max shipping, 5% refund / 5% complaint
+  limits, "repeatable" = orders on ≥ 3 days, 60% evidence confidence, and the reading of the CPA rule.
+
 ## 2026-12-06 — Stage 1: Foundation ✅
 
 ### Built and tested (42 automated tests passing; dashboard verified in a real browser at phone width)

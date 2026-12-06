@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from app.finance.unit_economics import UnitInputs, compute
+from app.testing.plan import product_kill_reasons
+from app.testing.rules import RULES
 
 SCORING_VERSION = "v1"
 UNKNOWN_SCORE = 3.0          # 0-10 scale; pessimistic default when no evidence
@@ -41,8 +43,8 @@ PROHIBITED_CATEGORY_KEYWORDS = (
     "counterfeit", "brand dupe", "lithium battery pack", "hoverboard", "laser pointer",
 )
 
-MIN_CONTRIBUTION_MARGIN_PCT = Decimal("10")   # after ads, at the assumed CPA
-MAX_SHIP_DAYS = 15
+# Owner's product kill rules are the single source of truth (app/testing/rules.py)
+MAX_SHIP_DAYS = RULES.max_ship_days
 
 
 @dataclass
@@ -121,11 +123,11 @@ def score(inp: ScoreInput) -> ScoreResult:
             knockouts.append(f"flag: {f}")
     if ue.break_even_roas is None:
         knockouts.append("negative contribution before ads - loses money on every order")
-    if ue.contribution_margin_pct is not None and ue.contribution_margin_pct < MIN_CONTRIBUTION_MARGIN_PCT:
-        knockouts.append(f"contribution margin after ads {ue.contribution_margin_pct}% "
-                         f"< {MIN_CONTRIBUTION_MARGIN_PCT}%")
-    if inp.ship_days_max is not None and inp.ship_days_max > MAX_SHIP_DAYS:
-        knockouts.append(f"shipping up to {inp.ship_days_max} days > {MAX_SHIP_DAYS}")
+    # Unknown shipping is scored pessimistically here; it only blocks test planning.
+    knockouts += [k for k in product_kill_reasons(inp.unit, inp.ship_days_max)
+                  if not k.startswith("shipping time unknown")]
+    if ue.contribution_after_ads is not None and ue.contribution_after_ads <= 0:
+        knockouts.append(f"loses ${-ue.contribution_after_ads} per order at the assumed CPA ${ue.cpa}")
 
     breakdown: dict[str, dict] = {
         "unit_economics": {"score": round(_unit_score(ue.contribution_margin_pct, ue.break_even_roas), 1),

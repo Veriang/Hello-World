@@ -6,6 +6,7 @@
 <div class="card"><div class="k">Revenue (confirmed)</div><div class="v">{{ f.revenue_confirmed|usd }}</div><div class="k">{{ f.pending_payouts|usd }} pending payout</div></div>
 <div class="card"><div class="k">Net profit (confirmed)</div><div class="v {{ 'bad' if f.net_profit_confirmed<0 else 'ok' }}">{{ f.net_profit_confirmed|usd }}</div></div>
 <div class="card"><div class="k">Orders</div><div class="v">0</div><div class="k">Stage 5</div></div>
+<div class="card"><div class="k">Experimental ad budget used</div><div class="v">{{ ads_used|usd }}</div><div class="k">of ${{ rules.max_total_experimental_ads_cents//100 }} · ${{ rules.emergency_reserve_cents//100 }} reserve protected</div></div>
 <div class="card"><div class="k">Pending approvals</div><div class="v">{{ brief.pending_approvals }}</div></div>
 </div>
 <p class="note">Revenue is never counted as available capital. Money becomes spendable only after it is paid out, net of fees and refunds.</p>

@@ -55,3 +55,40 @@ def test_approve_via_api(owner_client, db):
     assert out.json()["status"] == "approved"
     again = owner_client.post(f"/api/approvals/{r.approval_id}/decide", json={"approve": True})
     assert again.status_code == 409
+
+
+def test_full_test_flow_through_dashboard(owner_client, db):
+    from app.models import ProductTest
+    from app.research.scoring import JUDGEMENT_CRITERIA
+    ev = {f"ev_{k}": f"observed evidence for {k}" for k in JUDGEMENT_CRITERIA}
+    sc = {f"sc_{k}": "7" for k in JUDGEMENT_CRITERIA}
+    r = owner_client.post("/products", data={"name": "Flow item", "price": "39.99", "product_cost": "7",
+                                             "shipping_cost": "5", "ship_days_max": "7", **ev, **sc},
+                          follow_redirects=False)
+    pid = int(r.headers["location"].rsplit("/", 1)[1])
+    r = owner_client.post(f"/products/{pid}/plan-test", data={}, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    t = db.query(ProductTest).one()
+    page = owner_client.get(f"/tests/{t.id}").text
+    assert "Waiting for your approval" in page and "24.53" in page
+    owner_client.post(f"/approvals/{t.approval_id}", data={"decision": "approve"})
+    owner_client.post(f"/tests/{t.id}/start")
+    owner_client.post(f"/tests/{t.id}/results", data={"spend": "26", "purchases": "0", "revenue": "0"})
+    page = owner_client.get(f"/tests/{t.id}").text
+    assert "killed" in page and "Owner exception" in page
+    assert "proposal – confirm" in owner_client.get("/settings").text
+
+
+def test_rejected_product_cannot_be_tested_via_dashboard(owner_client):
+    r = owner_client.post("/products", data={"name": "Cheap item", "price": "15", "product_cost": "4",
+                                             "shipping_cost": "3", "ship_days_max": "7"}, follow_redirects=False)
+    pid = int(r.headers["location"].rsplit("/", 1)[1])
+    page = owner_client.post(f"/products/{pid}/plan-test", data={}).text
+    assert "break-even CPA" in page
+
+
+def test_unevidenced_product_cannot_be_tested_via_dashboard(owner_client):
+    r = owner_client.post("/products", data={"name": "No evidence", "price": "39.99", "product_cost": "7",
+                                             "shipping_cost": "5", "ship_days_max": "7"}, follow_redirects=False)
+    pid = int(r.headers["location"].rsplit("/", 1)[1])
+    assert "confidence 0%" in owner_client.post(f"/products/{pid}/plan-test", data={}).text

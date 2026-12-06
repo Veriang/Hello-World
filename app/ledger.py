@@ -89,3 +89,26 @@ def release_commitment(db: Session, appr: Approval, note: str) -> None:
     appr.decision_note = (appr.decision_note + " | cancelled: " + note).strip(" |")
     audit.record(db, "owner", "approval.cancelled", "recorded", approval_id=appr.id, note=note)
     db.commit()
+
+
+def ads_test_total_cents(db: Session) -> int:
+    """Experimental ad money reserved or spent (committed + confirmed)."""
+    q = select(func.coalesce(func.sum(LedgerEntry.amount_cents), 0)).where(
+        LedgerEntry.category == "ads_test", LedgerEntry.kind == "expense",
+        LedgerEntry.status.in_(("committed", "confirmed")), LedgerEntry.is_simulated.is_(False))
+    return int(db.scalar(q))
+
+
+def settle_commitment(db: Session, appr: Approval, actual_cents: int) -> None:
+    """End of an accruing spend (ad test): confirm the real amount, release the unused rest."""
+    e = db.scalar(select(LedgerEntry).where(LedgerEntry.approval_id == appr.id,
+                                            LedgerEntry.status == "committed"))
+    if e is None:
+        raise RuntimeError(f"no committed ledger entry for approval {appr.id}")
+    reserved = e.amount_cents
+    e.amount_cents = actual_cents
+    e.status = "confirmed"
+    e.description += f" | settled ${actual_cents/100:.2f} of ${reserved/100:.2f} reserved"
+    audit.record(db, "system", "ledger.settled", "recorded", approval_id=appr.id,
+                 reserved_cents=reserved, actual_cents=actual_cents,
+                 overspend=actual_cents > reserved)

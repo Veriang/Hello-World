@@ -17,22 +17,17 @@ before any money moves.
 | **Before launch** | | **~$10–20** | |
 | **After launch (excl. ads)** | | **~$45–65** | |
 
-## Proposed allocation of the $500
+## Allocation of the $500 (updated to owner capital rules, 2026-12-06)
 | Bucket | Amount | Why | Expected benefit | Downside risk |
 |---|---|---|---|---|
-| AI research (2 months) | $30 | Claude API for research + reports | Shortlist with evidence before spending on a store | Small; capped |
-| Product samples | $50 | Order 1–2 units of the #1 product (US warehouse) | Verify quality & real delivery time; film **your own** video content | Product is bad → good, we learned cheaply |
-| Shopify (first 1–2 months) | $45 | Store only after validation | Needed to sell | Fixed cost if test fails |
-| Domain | $15 | Trust & branding | Better conversion than a myshopify URL | Lost if we pivot (small) |
-| Paid ad test | $240 | One product, one structured test | Real CPA/conversion data vs break-even ROAS | Can lose most of it — that is the price of data |
-| Emergency reserve | $120 | Refunds, chargebacks, supplier issue | Keeps us solvent if early orders go wrong | Untouchable without approval |
+| AI research (2 months) | $30 | Claude API for research + reports | Evidence-backed shortlist before any store cost | Small; hard-capped |
+| Product samples | $60 | 1–2 units of top candidates from US warehouses | Check quality and real delivery time; film our own organic videos | Product disappoints, which is cheap to learn |
+| Shopify (first 1–2 months) | $45 | Only after a product passes organic validation | Needed to sell | Fixed cost if tests fail |
+| Domain | $15 | Trust | Better conversion than a myshopify URL | Small |
+| Experimental ads (hard cap) | **$150** | Max 3 tests × $50 | Real purchase data under frozen kill rules | Can be lost entirely |
+| Emergency reserve (protected) | **$100** | Refunds, chargebacks, supplier failures | Keeps us solvent | Locked by the system; refunds only |
+| Unallocated | $100 | Not needed yet | Flexibility | Each use needs your approval |
 | **Total** | **$500** | | | |
 
-Not included: LLC formation (deferred — see BUSINESS_STRUCTURE.md) and CPA consult (separate
-decision; arguably should come out of personal funds, not the test budget).
-
-## An honest warning about the ad test
-$240 at a $12 CPA is at best ~20 orders — and a new ad account usually performs worse than that.
-That is enough to *kill* a bad product fast, but not to *prove* a good one with confidence.
-Organic short-form video (free, slower) should run **before and alongside** the paid test so the
-$240 isn't our only signal.
+Not included: LLC formation (deferred) and the CPA consult (separate decision).
+See `KILL_RULES.md` for how each limit is enforced.

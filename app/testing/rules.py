@@ -1,0 +1,50 @@
+"""Owner-defined kill, scaling and capital rules (2026-12-06).
+
+These values live in code on purpose: no agent, API call or dashboard form can change them.
+Changing a rule is a code change, made by the owner, recorded in git, and it never applies
+retroactively to a test that has already started (each test stores the rules_version it ran under).
+"""
+from dataclasses import dataclass
+from decimal import Decimal
+from types import MappingProxyType
+
+D = Decimal
+RULES_VERSION = "owner-2026-12-06"
+
+
+@dataclass(frozen=True)
+class Rules:
+    # 1. Advertising kill rules
+    max_test_budget: Decimal = D("50")            # per product, hard cap
+    no_purchase_stop_spend: Decimal = D("30")     # stop at $30 spent with zero purchases
+    cpa_check_multiple: Decimal = D("1.5")        # evaluate CPA vs break-even after 1.5x target CPA
+    # 2. Product kill rules
+    min_contribution_margin_pre_ads_pct: Decimal = D("25")
+    min_break_even_cpa: Decimal = D("15")         # PROPOSED by Claude - owner to confirm
+    max_ship_days: int = 15                       # PROPOSED by Claude - owner to confirm
+    # No money on a product whose score is mostly unbacked by real (non-simulated) evidence
+    min_evidence_confidence_to_test: float = 0.6     # PROPOSED - owner to confirm
+    # Target CPA default = this share of break-even CPA (leaves 30% of contribution as profit)
+    target_cpa_share_of_break_even: Decimal = D("0.70")
+    # 3. Scaling rules
+    min_verified_orders_to_scale: int = 5
+    max_refund_rate_to_scale: Decimal = D("0.05")      # PROPOSED - owner to confirm
+    max_complaint_rate_to_scale: Decimal = D("0.05")   # PROPOSED - owner to confirm
+    min_distinct_order_days_to_scale: int = 3          # PROPOSED definition of "repeatable"
+    # 4. Capital protection (USD cents)
+    max_total_experimental_ads_cents: int = 15_000
+    emergency_reserve_cents: int = 10_000
+    starting_capital_cents: int = 50_000
+
+
+RULES = Rules()
+
+# Which owner rules are Claude's proposals still awaiting confirmation (shown in the dashboard)
+UNCONFIRMED = MappingProxyType({
+    "min_break_even_cpa": "Defines 'break-even CPA too low to support realistic advertising'",
+    "max_ship_days": "Defines 'acceptable shipping times'",
+    "min_evidence_confidence_to_test": "Share of judgement criteria backed by real evidence before any test",
+    "max_refund_rate_to_scale": "Defines 'acceptable refund rate'",
+    "max_complaint_rate_to_scale": "Defines 'acceptable complaint rate'",
+    "min_distinct_order_days_to_scale": "Defines 'evidence results are repeatable'",
+})
