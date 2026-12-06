@@ -13,7 +13,7 @@ fingerprint of its plan; a plan changed after approval cannot be evaluated.
 | Stop if CPA > break-even after 1.5× target CPA spent | Automatic kill (see interpretation note below) |
 | Never increase spend because of clicks/engagement | The evaluator has no inputs for clicks, CTR, likes or add-to-carts, so they can't affect it. Only verified purchases count |
 | Product kill: margin < 25% before ads | Knockout in scoring + plan refused |
-| Product kill: break-even CPA too low | Knockout if break-even CPA < **$15** *(Claude's proposal — confirm)* |
+| Product kill: break-even CPA too low | Knockout if break-even CPA < **$15** *(confirmed by owner 2026-12-06)* |
 | Product kill: no reliable supplier / slow shipping | Plan refused if shipping time unknown or > **15 days** *(proposal — confirm)* |
 | Product kill: quality/safety/legal/IP concerns | Risk flags and prohibited categories → knockout |
 | Scale only with ≥5 verified orders, positive contribution after ads, reliable fulfillment, acceptable refunds/complaints, repeatable results | `scale_blockers()`; reaching the budget with ≥5 profitable orders only opens a **scale review**, never automatic scaling. Thresholds: refunds ≤ 5%, complaints ≤ 5%, orders on ≥ 3 distinct days *(proposals — confirm)* |

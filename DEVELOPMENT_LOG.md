@@ -13,7 +13,8 @@
 - Dashboard: plan-a-test on product page, test page, rules table in Settings, ad budget on Overview.
 - Migration 0002 (tested up/down with existing rows). 71 tests passing; full flow verified in a browser.
 - Docs: `docs/KILL_RULES.md`, `docs/PRODUCT_SELECTION.md`, budget updated.
-- **Awaiting owner confirmation:** $15 min break-even CPA, 15-day max shipping, 5% refund / 5% complaint
+- Owner confirmed $15 minimum break-even CPA (2026-12-06).
+- **Awaiting owner confirmation:** 15-day max shipping, 5% refund / 5% complaint
   limits, "repeatable" = orders on ≥ 3 days, 60% evidence confidence, and the reading of the CPA rule.
 
 ## 2026-12-06 — Stage 1: Foundation ✅

@@ -20,7 +20,7 @@ class Rules:
     cpa_check_multiple: Decimal = D("1.5")        # evaluate CPA vs break-even after 1.5x target CPA
     # 2. Product kill rules
     min_contribution_margin_pre_ads_pct: Decimal = D("25")
-    min_break_even_cpa: Decimal = D("15")         # PROPOSED by Claude - owner to confirm
+    min_break_even_cpa: Decimal = D("15")         # CONFIRMED by owner 2026-12-06
     max_ship_days: int = 15                       # PROPOSED by Claude - owner to confirm
     # No money on a product whose score is mostly unbacked by real (non-simulated) evidence
     min_evidence_confidence_to_test: float = 0.6     # PROPOSED - owner to confirm
@@ -41,7 +41,6 @@ RULES = Rules()
 
 # Which owner rules are Claude's proposals still awaiting confirmation (shown in the dashboard)
 UNCONFIRMED = MappingProxyType({
-    "min_break_even_cpa": "Defines 'break-even CPA too low to support realistic advertising'",
     "max_ship_days": "Defines 'acceptable shipping times'",
     "min_evidence_confidence_to_test": "Share of judgement criteria backed by real evidence before any test",
     "max_refund_rate_to_scale": "Defines 'acceptable refund rate'",
