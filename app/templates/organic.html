@@ -1,46 +1,60 @@
 {% extends "base.html" %}{% block body %}
-<h1>Organic test #{{ t.id }}: <a href="/products/{{ p.id }}">{{ p.name }}</a>
-<span class="tag {{ 'sim' if t.status in ['yellow','parked'] else '' }}">{{ t.status|upper }}</span></h1>
+{% set label = {'yellow':'YELLOW · testing','extension_review':'EXTENSION REVIEW · your decision','green':'GREEN','red_recommended':'RED RECOMMENDED · your decision','red':'RED','parked':'PARKED'} %}
+<h1>Organic test #{{ t.id }}: <a href="/products/{{ p.id }}">{{ p.name }}</a> <span class="tag sim">{{ label[t.status] }}</span></h1>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-<p class="k">Until {{ t.ends_at.strftime('%Y-%m-%d') }}{% if t.extended %} (extended once: {{ t.extension_reason }}){% endif %} · rules {{ t.rules_version }}</p>
+<p class="k">Until {{ t.ends_at.strftime('%Y-%m-%d') }}{% if t.extended %} · extended once (approved by owner){% endif %} · rules {{ t.rules_version }}</p>
 <div class="grid">
-<div class="card"><div class="k">Original posts</div><div class="v">{{ original }}/{{ target }}</div><div class="k">{{ posts|length - original }} repeats not counted</div></div>
-<div class="card"><div class="k">Views → visits (CTR)</div><div class="v">{{ tot.views }} → {{ tot.page_visits }}</div><div class="k">{{ '%.2f'|format(tot.ctr*100) }}% · adequate = {{ rules.adequate_traffic_page_visits }} visits</div></div>
-<div class="card"><div class="k">Add-to-carts</div><div class="v">{{ tot.add_to_carts }}</div></div>
-<div class="card"><div class="k">Started checkouts</div><div class="v">{{ tot.checkouts }}</div><div class="k">GREEN at {{ rules.green_min_checkouts }}</div></div>
+<div class="card"><div class="k">Original videos</div><div class="v">{{ original }}/{{ target }}</div><div class="k">{{ posts|length - original }} repeats not counted</div></div>
+<div class="card"><div class="k">Views → link clicks</div><div class="v">{{ tot.views }} → {{ tot.link_clicks }}</div><div class="k">{{ '%.2f'|format(tot.rate('link_clicks','views')*100) }}% · views ≠ store traffic</div></div>
+<div class="card"><div class="k">Genuine visitors</div><div class="v">{{ tot.page_visits }}</div><div class="k">of {{ tot.raw_sessions }} sessions · {{ '%.0f'|format(tot.excluded_share*100) }}% excluded · adequate = {{ rules.adequate_traffic_page_visits }}</div></div>
+<div class="card"><div class="k">Add-to-carts</div><div class="v">{{ tot.add_to_carts }}</div><div class="k">interest at {{ rules.interest_min_add_to_carts }}</div></div>
+<div class="card"><div class="k">Started checkouts</div><div class="v">{{ tot.checkouts }}</div><div class="k">interest at {{ rules.interest_min_checkouts }} · GREEN at {{ rules.green_min_checkouts }}</div></div>
 <div class="card"><div class="k">Verified purchases</div><div class="v {{ 'ok' if tot.purchases }}">{{ tot.purchases }}</div><div class="k">GREEN at {{ rules.green_min_purchases }}</div></div>
-<div class="card"><div class="k">Engagement / saves</div><div class="v">{{ tot.engagement }} / {{ tot.saves }}</div><div class="k">tracked, never decides</div></div>
+<div class="card"><div class="k">Engagement / saves</div><div class="v">{{ tot.engagement }} / {{ tot.saves }}</div><div class="k">tracked · never purchase intent</div></div>
+<div class="card"><div class="k">Product page review</div><div class="v {{ 'ok' if t.page_review_passed else 'warn' }}">{{ 'passed' if t.page_review_passed else 'not passed' }}</div></div>
 </div>
-{% if t.decision_reasons %}<h2>Decision</h2><ul>{% for r in t.decision_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
-{% if t.status == 'green' %}<p class="note">GREEN: eligible for a paid test <b>plan</b>. Nothing is launched; go to the <a href="/products/{{ p.id }}">product</a> to create the plan, which then needs your approval.</p>{% endif %}
-{% if t.status == 'parked' %}<p class="note">PARKED: reach stayed too low to judge the product. It is not proven bad, but it can't go to a paid test and the AI can't extend again. Your decision.</p>{% endif %}
+{% if t.diagnosis %}<h2>Diagnosis: {{ {'insufficient_exposure':'not enough exposure','untrusted_traffic':'traffic data not trustworthy','marketing_or_store':'possibly good product, marketing/store problem','bad_product':'bad product'}[t.diagnosis.category] }}</h2>
+<ul>{% for f in t.diagnosis.findings %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+{% if t.decision_reasons %}<details><summary>Decision detail</summary><ul>{% for r in t.decision_reasons %}<li>{{ r }}</li>{% endfor %}</ul></details>{% endif %}
 
-{% if t.status in ['running','yellow'] %}
+{% if t.status == 'extension_review' %}<p class="note">The system recommends the one 7-day extension. Approve or reject it in <a href="/approvals">Approvals</a> (#{{ t.extension_approval_id }}). Rejecting parks the product, so nothing is killed without enough evidence.</p>{% endif %}
+{% if t.status == 'green' %}<p class="note">GREEN: eligible for a paid test <b>proposal</b>. Nothing launches automatically; create the plan on the <a href="/products/{{ p.id }}">product page</a> for your approval.</p>{% endif %}
+{% if t.status == 'parked' %}<p class="note">PARKED: not fairly judged. History is kept. No ads, no new tests and no spending without your approval.</p>{% endif %}
+{% if t.status == 'red_recommended' %}<form method="post" action="/organic/{{ t.id }}/red" class="card"><b>Confirm RED?</b>
+<label>Your note (required)<input name="note"></label><p><button name="decision" value="confirm" class="red">Confirm RED</button> <button name="decision" value="overrule" class="ghost">Overrule → PARKED</button></p></form>{% endif %}
+
+{% if t.status in ['yellow','extension_review'] %}
 <form method="post" action="/organic/{{ t.id }}/evaluate"><button class="ghost">Evaluate now</button></form>
-{% if t.status == 'yellow' and not t.extended %}
-<form method="post" action="/organic/{{ t.id }}/extend" class="card" style="margin-top:.6rem"><b>One 7-day extension (up to {{ rules.organic_extension_posts }} more posts)</b>
-<label>Documented reason (required)<textarea name="reason" rows="2"></textarea></label><p><button>Extend once</button></p></form>{% endif %}
-
-<h2>Log a post</h2>
+{% endif %}
+{% if t.status == 'yellow' %}
+<h2>Log a video</h2>
 <form method="post" action="/organic/{{ t.id }}/post" class="card">
-<label>Hook (first line / first 2 seconds)<input name="hook" required></label>
+<label>Hook (first 2 seconds)<input name="hook" required></label>
 <div class="row"><label>Angle<select name="angle">{% for a in angles %}<option>{{ a }}</option>{% endfor %}</select></label>
-<label>Link (optional)<input name="url"></label></div>
-<label>Posted on</label>{% for pl in platforms %}<label style="display:inline;margin-right:1rem"><input type="checkbox" name="platforms" value="{{ pl }}" style="width:auto" checked> {{ pl }}</label>{% endfor %}
-<p class="k">One video cross-posted to 3 platforms = 1 original piece. Same hook + angle again = repeat, not counted.</p>
-<p><button>Add post</button></p></form>
-
-<h2>Update metrics (cumulative, organic traffic only)</h2>
+<label>Media source<select name="media_source">{% for m in media_sources %}<option>{{ m }}</option>{% endfor %}</select></label></div>
+<label>Licence / permission reference (required)<input name="license_ref" placeholder="e.g. CJ media reseller permission; stock licence #; AI tool commercial terms"></label>
+<label><input type="checkbox" name="depicts_product" style="width:auto" checked> Shows the product or what it does (must be real supplier footage)</label>
+<label><input type="checkbox" name="ai_label_applied" style="width:auto"> Platform AI-generated label applied</label>
+<label>Platforms</label>{% for pl in platforms %}<label style="display:inline;margin-right:1rem"><input type="checkbox" name="platforms" value="{{ pl }}" style="width:auto" checked> {{ pl }}</label>{% endfor %}
+<label>Post link (optional)<input name="url"></label>
+<p><button>Add video</button></p></form>
+{% endif %}
+{% if t.status in ['yellow','extension_review'] %}
+<h2>Update metrics (cumulative, organic UTM traffic only)</h2>
 <form method="post" action="/organic/{{ t.id }}/metrics" class="card">
 <div class="row"><label>Platform<select name="platform">{% for pl in platforms %}<option>{{ pl }}</option>{% endfor %}</select></label>
-{% for k in tracked %}<label>{{ k.replace('_',' ') }}<input name="{{ k }}" inputmode="numeric" value="0"></label>{% endfor %}</div>
-<label>Source of numbers (required)<input name="source_note" placeholder="e.g. Shopify analytics, utm_source=tiktok utm_medium=organic"></label>
-<p class="k">Purchases = verified, paid, non-test, non-duplicate customer orders only.</p>
+<label>Creative<select name="post_id"><option value="">bio / other link</option>{% for x in posts %}<option value="{{ x.id }}">{{ x.creative_code }} · {{ x.hook[:30] }}</option>{% endfor %}</select></label>
+{% for k in counted %}<label>{{ k.replace('_',' ') }}<input name="{{ k }}" inputmode="numeric" value="0"></label>{% endfor %}</div>
+<label>Source of numbers (required)<input name="source_note" placeholder="Shopify analytics, utm_medium=organic"></label>
 <p><button>Save metrics</button></p></form>
+<h2>Product page quality review</h2>
+<form method="post" action="/organic/{{ t.id }}/review" class="card">{% for c in checklist %}<label><input type="checkbox" name="checks" value="{{ c }}" style="width:auto"> {{ c }}</label>{% endfor %}
+<label>Notes<input name="notes"></label><p><button class="ghost">Save review</button></p><p class="k">{{ t.page_review_notes }}</p></form>
 {% endif %}
 
-<h2>By platform</h2><div class="scroll"><table><tr><th>Platform</th>{% for k in tracked %}<th>{{ k.replace('_',' ') }}</th>{% endfor %}</tr>
-{% for pl, m in per.items() %}<tr><td>{{ pl }}</td>{% for k in tracked %}<td>{{ m[k] }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="8">No metrics yet.</td></tr>{% endfor %}</table></div>
-<h2>Posts</h2><div class="scroll"><table><tr><th>Date</th><th>Hook</th><th>Angle</th><th>Platforms</th><th></th></tr>
-{% for x in posts %}<tr><td>{{ x.posted_at.strftime('%m-%d %H:%M') }}</td><td>{{ x.hook }}</td><td>{{ x.angle }}</td><td>{{ x.platforms|join(', ') }}</td><td>{% if not x.is_original %}<span class="tag sim">repeat</span>{% endif %}</td></tr>{% endfor %}</table></div>
+<h2>By platform &amp; creative</h2><div class="scroll"><table><tr><th>Platform</th><th>Creative</th><th>Views</th><th>Clicks</th><th>Genuine visits</th><th>Excluded</th><th>ATC</th><th>Checkouts</th><th>Purchases</th></tr>
+{% for m in rows %}<tr><td>{{ m.platform }}</td><td>{{ ('o' ~ t.id ~ '-c' ~ m.post_id) if m.post_id else 'bio' }}</td><td>{{ m.views }}</td><td>{{ m.link_clicks }}</td><td>{{ m.page_visits }}</td>
+<td>{{ m.bot_sessions + m.duplicate_sessions + m.internal_sessions }}</td><td>{{ m.add_to_carts }}</td><td>{{ m.checkouts }}</td><td>{{ m.purchases }}</td></tr>{% else %}<tr><td colspan="9">No metrics yet.</td></tr>{% endfor %}</table></div>
+<h2>Videos</h2><div class="scroll"><table><tr><th>Code</th><th>Hook</th><th>Angle</th><th>Media</th><th>Platforms</th><th></th></tr>
+{% for x in posts %}<tr><td>{{ x.creative_code }}</td><td>{{ x.hook }}</td><td>{{ x.angle }}</td><td>{{ x.media_source }}{% if x.ai_label_applied %} · AI-labelled{% endif %}</td><td>{{ x.platforms|join(', ') }}</td><td>{% if not x.is_original %}<span class="tag sim">repeat</span>{% endif %}</td></tr>{% endfor %}</table></div>
 {% endblock %}

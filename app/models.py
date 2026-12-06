@@ -180,6 +180,11 @@ class OrganicTest(Base):
     status: Mapped[str] = mapped_column(String(16), default="running")  # running|green|yellow|red|parked
     decision_reasons: Mapped[list] = mapped_column(JSON, default=list)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    diagnosis: Mapped[dict] = mapped_column(JSON, default=dict)
+    page_review_passed: Mapped[bool] = mapped_column(Boolean, default=False)
+    page_review_notes: Mapped[str] = mapped_column(Text, default="")
+    extension_approval_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    owner_note: Mapped[str] = mapped_column(Text, default="")
     product: Mapped[Product] = relationship()
     posts: Mapped[list["ContentPost"]] = relationship(back_populates="test", order_by="ContentPost.id")
     metrics: Mapped[list["OrganicMetric"]] = relationship(back_populates="test", order_by="OrganicMetric.id")
@@ -195,6 +200,12 @@ class ContentPost(Base):
     angle: Mapped[str] = mapped_column(String(64))                # problem|demo|before_after|story|comparison|...
     url: Mapped[str] = mapped_column(Text, default="")
     is_original: Mapped[bool] = mapped_column(Boolean, default=True)
+    creative_code: Mapped[str] = mapped_column(String(32), default="")   # used as utm_content
+    media_source: Mapped[str] = mapped_column(String(24), default="")    # supplier_footage|licensed_stock|ai_generated|mixed
+    license_ref: Mapped[str] = mapped_column(Text, default="")           # proof we may use the media
+    depicts_product: Mapped[bool] = mapped_column(Boolean, default=True)
+    ai_label_applied: Mapped[bool] = mapped_column(Boolean, default=False)
+    produced_by: Mapped[str] = mapped_column(String(64), default="")
     test: Mapped[OrganicTest] = relationship(back_populates="posts")
 
 
@@ -205,8 +216,14 @@ class OrganicMetric(Base):
     organic_test_id: Mapped[int] = mapped_column(ForeignKey("organic_tests.id"), index=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     platform: Mapped[str] = mapped_column(String(16))
+    post_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # creative; None = bio/other link
     views: Mapped[int] = mapped_column(Integer, default=0)
-    page_visits: Mapped[int] = mapped_column(Integer, default=0)
+    link_clicks: Mapped[int] = mapped_column(Integer, default=0)
+    raw_sessions: Mapped[int] = mapped_column(Integer, default=0)
+    bot_sessions: Mapped[int] = mapped_column(Integer, default=0)
+    duplicate_sessions: Mapped[int] = mapped_column(Integer, default=0)
+    internal_sessions: Mapped[int] = mapped_column(Integer, default=0)
+    page_visits: Mapped[int] = mapped_column(Integer, default=0)          # derived: genuine unique visitors
     add_to_carts: Mapped[int] = mapped_column(Integer, default=0)
     checkouts: Mapped[int] = mapped_column(Integer, default=0)
     purchases: Mapped[int] = mapped_column(Integer, default=0)

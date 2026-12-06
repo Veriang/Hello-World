@@ -39,9 +39,12 @@ class Rules:
     organic_max_extensions: int = 1               # never indefinite
     green_min_purchases: int = 1
     green_min_checkouts: int = 5
-    adequate_traffic_page_visits: int = 250       # PROPOSED - owner to confirm
-    interest_min_add_to_carts: int = 3            # PROPOSED - owner to confirm
-    interest_min_checkouts: int = 2               # PROPOSED - owner to confirm
+    adequate_traffic_page_visits: int = 250       # CONFIRMED - genuine unique visitors only
+    interest_min_add_to_carts: int = 3            # CONFIRMED
+    interest_min_checkouts: int = 2               # CONFIRMED
+    interest_min_purchases: int = 1               # CONFIRMED
+    max_excluded_traffic_share: float = 0.30      # PROPOSED - above this, traffic data is not trusted
+    max_active_organic_products: int = 1          # CONFIRMED - one product until pipeline is proven
     min_extension_reason_chars: int = 30
     # 4. Capital protection (USD cents)
     max_total_experimental_ads_cents: int = 15_000
@@ -54,9 +57,7 @@ RULES = Rules()
 # Which owner rules are Claude's proposals still awaiting confirmation (shown in the dashboard)
 UNCONFIRMED = MappingProxyType({
     "max_ship_days": "Defines 'acceptable shipping times'",
-    "adequate_traffic_page_visits": "Defines 'adequate traffic to make results meaningful' (genuine organic product-page visits)",
-    "interest_min_add_to_carts": "Defines 'meaningful product interest' (or the checkout threshold below)",
-    "interest_min_checkouts": "Defines 'meaningful product interest' (alternative)",
+    "max_excluded_traffic_share": "If more than this share of sessions are bots/duplicates/internal, results are not trusted",
     "min_evidence_confidence_to_test": "Share of judgement criteria backed by real evidence before any test",
     "max_refund_rate_to_scale": "Defines 'acceptable refund rate'",
     "max_complaint_rate_to_scale": "Defines 'acceptable complaint rate'",

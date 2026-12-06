@@ -1,5 +1,20 @@
 # Development log
 
+## 2026-12-06 — Organic rules revised: diagnosis, traffic quality, AI content ✅
+- Confirmed: 250 genuine unique visitors, interest = 3 ATC / 2 checkouts / 1 purchase, PARKED status,
+  one active product at a time.
+- Funnel diagnosis separates bad product / marketing-or-store problem / not enough exposure /
+  untrusted traffic. RED only from "bad product" after the extension, and only as a recommendation
+  the owner confirms.
+- Extensions now go through the approval queue (never automatic); rejecting one parks the product.
+- Traffic quality: raw vs bot/duplicate/internal sessions; genuine visitors derived.
+- Per-creative tracking with UTM links; metrics per platform and creative.
+- Content provenance: media source + licence required; AI footage can't depict the product; AI label required.
+- Product page quality review required before any RED.
+- Parked products: history kept, only the owner can re-test.
+- Migration 0004 (incl. status rename running→yellow). 97 tests; flow verified in a browser.
+- Proposed, awaiting confirmation: data not trusted if > 30% of sessions excluded.
+
 ## 2026-12-06 — Organic-first validation ✅
 - Owner chose focus categories: Home organization, Cleaning tools, Travel accessories.
 - Owner rules for organic testing encoded (`app/organic/`, rules in `app/testing/rules.py`).

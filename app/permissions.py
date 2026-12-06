@@ -51,6 +51,7 @@ ACTIONS = MappingProxyType({
     "refund.issue": Level.APPROVAL_REQUIRED,
     "customer.commitment": Level.APPROVAL_REQUIRED,
     "account.register": Level.APPROVAL_REQUIRED,
+    "organic.extend": Level.APPROVAL_REQUIRED,
     # Level 3 — prohibited, no approval can unlock these
     "budget.exceed": Level.PROHIBITED,
     "payment.unauthorized": Level.PROHIBITED,
@@ -228,7 +229,15 @@ def decide(db: Session, approval_id: int, approve: bool, note: str = "", categor
     appr.decided_at = datetime.now(UTC)
     appr.decided_by = "owner"
     appr.decision_note = note
+    _run_decision_hook(db, appr, approve)
     audit.record(db, "owner", f"approval.{appr.status}", "recorded", approval_id=appr.id,
                  approved_action=appr.action, amount_cents=appr.amount_cents, note=note)
     db.commit()
     return appr
+
+
+def _run_decision_hook(db: Session, appr: Approval, approved: bool) -> None:
+    """Some approvals apply their effect as soon as the owner decides (no money involved)."""
+    if appr.action == "organic.extend":
+        from app.organic.service import on_extension_decision
+        on_extension_decision(db, appr, approved)

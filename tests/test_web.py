@@ -107,9 +107,13 @@ def test_organic_flow_through_dashboard(owner_client, db):
     assert r.status_code == 303
     url = r.headers["location"]
     owner_client.post(url + "/post", data={"hook": "Your junk drawer, fixed in 10 seconds", "angle": "before_after",
-                                           "platforms": ["tiktok", "instagram", "youtube"]})
-    owner_client.post(url + "/metrics", data={"platform": "tiktok", "views": "1200", "page_visits": "45",
-                                              "checkouts": "1", "purchases": "1", "source_note": "Shopify UTM"})
+                                           "media_source": "supplier_footage", "license_ref": "CJ media permission",
+                                           "depicts_product": "on", "platforms": ["tiktok", "instagram", "youtube"]})
+    page = owner_client.get(url).text
+    assert "1/28" in page, page[:3000]
+    owner_client.post(url + "/metrics", data={"platform": "tiktok", "views": "1200", "link_clicks": "45",
+                                              "raw_sessions": "50", "bot_sessions": "5", "checkouts": "1",
+                                              "purchases": "1", "source_note": "Shopify UTM"})
     owner_client.post(url + "/evaluate")
     page = owner_client.get(url).text
-    assert "GREEN" in page and "1/28" in page and "3.75%" in page
+    assert "GREEN" in page and "3.75%" in page and ">45<" in page
