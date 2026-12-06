@@ -132,9 +132,22 @@ def _product(db, name="Test product", confidence=0.8, simulated=False):
     db.flush()
     db.add(ProductScore(product_id=p.id, scoring_version="v1", total=70, confidence=confidence,
                         breakdown={}, knockouts=[], inputs={}))
+    if not simulated:   # paid tests require a GREEN organic result
+        from datetime import UTC, datetime
+        from app.models import OrganicTest
+        db.add(OrganicTest(product_id=p.id, rules_version="x", ends_at=datetime.now(UTC), status="green"))
     db.commit()
     db.refresh(p)
     return p
+
+
+def test_paid_test_requires_green_organic(db):
+    from app.models import OrganicTest
+    p = _product(db, "c")
+    db.query(OrganicTest).filter_by(product_id=p.id).update({"status": "yellow"})
+    db.commit()
+    with pytest.raises(service.TestStateError, match="GREEN"):
+        service.create_plan(db, p, GOOD, 7)
 
 
 def test_no_real_money_on_simulated_or_unevidenced_products(db):

@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% block body %}
+<h1>Organic test #{{ t.id }}: <a href="/products/{{ p.id }}">{{ p.name }}</a>
+<span class="tag {{ 'sim' if t.status in ['yellow','parked'] else '' }}">{{ t.status|upper }}</span></h1>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<p class="k">Until {{ t.ends_at.strftime('%Y-%m-%d') }}{% if t.extended %} (extended once: {{ t.extension_reason }}){% endif %} · rules {{ t.rules_version }}</p>
+<div class="grid">
+<div class="card"><div class="k">Original posts</div><div class="v">{{ original }}/{{ target }}</div><div class="k">{{ posts|length - original }} repeats not counted</div></div>
+<div class="card"><div class="k">Views → visits (CTR)</div><div class="v">{{ tot.views }} → {{ tot.page_visits }}</div><div class="k">{{ '%.2f'|format(tot.ctr*100) }}% · adequate = {{ rules.adequate_traffic_page_visits }} visits</div></div>
+<div class="card"><div class="k">Add-to-carts</div><div class="v">{{ tot.add_to_carts }}</div></div>
+<div class="card"><div class="k">Started checkouts</div><div class="v">{{ tot.checkouts }}</div><div class="k">GREEN at {{ rules.green_min_checkouts }}</div></div>
+<div class="card"><div class="k">Verified purchases</div><div class="v {{ 'ok' if tot.purchases }}">{{ tot.purchases }}</div><div class="k">GREEN at {{ rules.green_min_purchases }}</div></div>
+<div class="card"><div class="k">Engagement / saves</div><div class="v">{{ tot.engagement }} / {{ tot.saves }}</div><div class="k">tracked, never decides</div></div>
+</div>
+{% if t.decision_reasons %}<h2>Decision</h2><ul>{% for r in t.decision_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+{% if t.status == 'green' %}<p class="note">GREEN: eligible for a paid test <b>plan</b>. Nothing is launched; go to the <a href="/products/{{ p.id }}">product</a> to create the plan, which then needs your approval.</p>{% endif %}
+{% if t.status == 'parked' %}<p class="note">PARKED: reach stayed too low to judge the product. It is not proven bad, but it can't go to a paid test and the AI can't extend again. Your decision.</p>{% endif %}
+
+{% if t.status in ['running','yellow'] %}
+<form method="post" action="/organic/{{ t.id }}/evaluate"><button class="ghost">Evaluate now</button></form>
+{% if t.status == 'yellow' and not t.extended %}
+<form method="post" action="/organic/{{ t.id }}/extend" class="card" style="margin-top:.6rem"><b>One 7-day extension (up to {{ rules.organic_extension_posts }} more posts)</b>
+<label>Documented reason (required)<textarea name="reason" rows="2"></textarea></label><p><button>Extend once</button></p></form>{% endif %}
+
+<h2>Log a post</h2>
+<form method="post" action="/organic/{{ t.id }}/post" class="card">
+<label>Hook (first line / first 2 seconds)<input name="hook" required></label>
+<div class="row"><label>Angle<select name="angle">{% for a in angles %}<option>{{ a }}</option>{% endfor %}</select></label>
+<label>Link (optional)<input name="url"></label></div>
+<label>Posted on</label>{% for pl in platforms %}<label style="display:inline;margin-right:1rem"><input type="checkbox" name="platforms" value="{{ pl }}" style="width:auto" checked> {{ pl }}</label>{% endfor %}
+<p class="k">One video cross-posted to 3 platforms = 1 original piece. Same hook + angle again = repeat, not counted.</p>
+<p><button>Add post</button></p></form>
+
+<h2>Update metrics (cumulative, organic traffic only)</h2>
+<form method="post" action="/organic/{{ t.id }}/metrics" class="card">
+<div class="row"><label>Platform<select name="platform">{% for pl in platforms %}<option>{{ pl }}</option>{% endfor %}</select></label>
+{% for k in tracked %}<label>{{ k.replace('_',' ') }}<input name="{{ k }}" inputmode="numeric" value="0"></label>{% endfor %}</div>
+<label>Source of numbers (required)<input name="source_note" placeholder="e.g. Shopify analytics, utm_source=tiktok utm_medium=organic"></label>
+<p class="k">Purchases = verified, paid, non-test, non-duplicate customer orders only.</p>
+<p><button>Save metrics</button></p></form>
+{% endif %}
+
+<h2>By platform</h2><div class="scroll"><table><tr><th>Platform</th>{% for k in tracked %}<th>{{ k.replace('_',' ') }}</th>{% endfor %}</tr>
+{% for pl, m in per.items() %}<tr><td>{{ pl }}</td>{% for k in tracked %}<td>{{ m[k] }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="8">No metrics yet.</td></tr>{% endfor %}</table></div>
+<h2>Posts</h2><div class="scroll"><table><tr><th>Date</th><th>Hook</th><th>Angle</th><th>Platforms</th><th></th></tr>
+{% for x in posts %}<tr><td>{{ x.posted_at.strftime('%m-%d %H:%M') }}</td><td>{{ x.hook }}</td><td>{{ x.angle }}</td><td>{{ x.platforms|join(', ') }}</td><td>{% if not x.is_original %}<span class="tag sim">repeat</span>{% endif %}</td></tr>{% endfor %}</table></div>
+{% endblock %}

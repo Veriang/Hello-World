@@ -35,14 +35,18 @@ def create_plan(db: Session, product: Product, unit: UnitInputs, ship_days_max: 
                 retest_justification: str = "") -> ProductTest:
     if product.is_simulated:
         raise TestStateError("simulated products can never be tested with real money")
-    if not product.scores:
+    from app.research.scoring import latest_score
+    latest = latest_score(db, product.id)
+    if latest is None:
         raise TestStateError("product has not been scored")
-    latest = product.scores[0]
     if latest.knockouts:
         raise TestStateError("product failed scoring knockouts: " + "; ".join(latest.knockouts))
     if latest.confidence < RULES.min_evidence_confidence_to_test:
         raise TestStateError(f"evidence confidence {latest.confidence:.0%} < "
                              f"{RULES.min_evidence_confidence_to_test:.0%} required before spending money")
+    from app.organic.service import is_green
+    if not is_green(db, product.id):
+        raise TestStateError("organic validation must be GREEN before a paid test can be planned")
     tests = db.scalars(select(ProductTest).where(ProductTest.product_id == product.id)).all()
     if any(t.verdict in OPEN for t in tests):
         raise TestStateError("this product already has an open test")

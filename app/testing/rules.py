@@ -31,6 +31,18 @@ class Rules:
     max_refund_rate_to_scale: Decimal = D("0.05")      # PROPOSED - owner to confirm
     max_complaint_rate_to_scale: Decimal = D("0.05")   # PROPOSED - owner to confirm
     min_distinct_order_days_to_scale: int = 3          # PROPOSED definition of "repeatable"
+    # 5. Organic validation (owner 2026-12-06) - must pass GREEN before any paid test
+    organic_days: int = 14
+    organic_posts_target: int = 28                # original pieces of content (2/day)
+    organic_extension_days: int = 7
+    organic_extension_posts: int = 14
+    organic_max_extensions: int = 1               # never indefinite
+    green_min_purchases: int = 1
+    green_min_checkouts: int = 5
+    adequate_traffic_page_visits: int = 250       # PROPOSED - owner to confirm
+    interest_min_add_to_carts: int = 3            # PROPOSED - owner to confirm
+    interest_min_checkouts: int = 2               # PROPOSED - owner to confirm
+    min_extension_reason_chars: int = 30
     # 4. Capital protection (USD cents)
     max_total_experimental_ads_cents: int = 15_000
     emergency_reserve_cents: int = 10_000
@@ -42,8 +54,15 @@ RULES = Rules()
 # Which owner rules are Claude's proposals still awaiting confirmation (shown in the dashboard)
 UNCONFIRMED = MappingProxyType({
     "max_ship_days": "Defines 'acceptable shipping times'",
+    "adequate_traffic_page_visits": "Defines 'adequate traffic to make results meaningful' (genuine organic product-page visits)",
+    "interest_min_add_to_carts": "Defines 'meaningful product interest' (or the checkout threshold below)",
+    "interest_min_checkouts": "Defines 'meaningful product interest' (alternative)",
     "min_evidence_confidence_to_test": "Share of judgement criteria backed by real evidence before any test",
     "max_refund_rate_to_scale": "Defines 'acceptable refund rate'",
     "max_complaint_rate_to_scale": "Defines 'acceptable complaint rate'",
     "min_distinct_order_days_to_scale": "Defines 'evidence results are repeatable'",
 })
+
+
+# Owner-chosen focus categories (2026-12-06). Research is restricted to these.
+FOCUS_CATEGORIES = ("Home organization", "Cleaning tools", "Travel accessories")

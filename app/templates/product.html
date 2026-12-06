@@ -16,7 +16,10 @@
 {% for k, b in s.breakdown.items() %}<tr><td>{{ k.replace('_',' ') }}</td><td>{{ b.weight }}</td><td>{{ b.score }}</td>
 <td class="{{ 'warn' if b.source=='none' }}">{{ b.evidence }}</td><td>{% if b.source=='simulated' %}<span class="tag sim">simulated</span>{% else %}{{ b.source }}{% endif %}</td></tr>{% endfor %}</table></div>
 <h2>Unit economics (per order)</h2><div class="scroll"><table>{% for k, v in u.items() %}<tr><td>{{ k.replace('_',' ') }}</td><td>{{ v }}</td></tr>{% endfor %}</table></div>
-<h2>Tests</h2>
+<h2>Organic validation (required before any paid test)</h2>
+{% for o in organic_tests %}<p><a href="/organic/{{ o.id }}">Organic test #{{ o.id }}</a> <span class="tag">{{ o.status|upper }}</span></p>{% endfor %}
+<form method="post" action="/products/{{ p.id }}/organic"><button class="ghost">Start 14-day organic test</button></form>
+<h2>Paid tests</h2>
 {% for t in p.tests %}<p><a href="/tests/{{ t.id }}">Test #{{ t.id }}</a> <span class="tag">{{ t.verdict }}</span> {{ t.ad_spend_cents|usd }} spent, {{ t.orders }} orders</p>{% endfor %}
 <form method="post" action="/products/{{ p.id }}/plan-test" class="card">
 <b>Plan a test</b> <span class="k">— the plan is checked against your kill rules and frozen; launching needs your approval of the ad budget.</span>

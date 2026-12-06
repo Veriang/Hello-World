@@ -165,3 +165,52 @@ class SettingKV(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[dict] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class OrganicTest(Base):
+    __tablename__ = "organic_tests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    rules_version: Mapped[str] = mapped_column(String(32))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    extended: Mapped[bool] = mapped_column(Boolean, default=False)
+    extension_reason: Mapped[str] = mapped_column(Text, default="")
+    extended_by: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(16), default="running")  # running|green|yellow|red|parked
+    decision_reasons: Mapped[list] = mapped_column(JSON, default=list)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    product: Mapped[Product] = relationship()
+    posts: Mapped[list["ContentPost"]] = relationship(back_populates="test", order_by="ContentPost.id")
+    metrics: Mapped[list["OrganicMetric"]] = relationship(back_populates="test", order_by="OrganicMetric.id")
+
+
+class ContentPost(Base):
+    __tablename__ = "content_posts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organic_test_id: Mapped[int] = mapped_column(ForeignKey("organic_tests.id"), index=True)
+    posted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    platforms: Mapped[list] = mapped_column(JSON, default=list)   # same video cross-posted = 1 original piece
+    hook: Mapped[str] = mapped_column(Text)
+    angle: Mapped[str] = mapped_column(String(64))                # problem|demo|before_after|story|comparison|...
+    url: Mapped[str] = mapped_column(Text, default="")
+    is_original: Mapped[bool] = mapped_column(Boolean, default=True)
+    test: Mapped[OrganicTest] = relationship(back_populates="posts")
+
+
+class OrganicMetric(Base):
+    """Cumulative snapshot per platform. Organic traffic only (UTM-tagged links)."""
+    __tablename__ = "organic_metrics"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organic_test_id: Mapped[int] = mapped_column(ForeignKey("organic_tests.id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    platform: Mapped[str] = mapped_column(String(16))
+    views: Mapped[int] = mapped_column(Integer, default=0)
+    page_visits: Mapped[int] = mapped_column(Integer, default=0)
+    add_to_carts: Mapped[int] = mapped_column(Integer, default=0)
+    checkouts: Mapped[int] = mapped_column(Integer, default=0)
+    purchases: Mapped[int] = mapped_column(Integer, default=0)
+    engagement: Mapped[int] = mapped_column(Integer, default=0)
+    saves: Mapped[int] = mapped_column(Integer, default=0)
+    source_note: Mapped[str] = mapped_column(Text, default="")    # e.g. "Shopify analytics, utm_medium=organic"
+    test: Mapped[OrganicTest] = relationship(back_populates="metrics")

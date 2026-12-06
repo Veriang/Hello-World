@@ -66,6 +66,10 @@ def test_full_test_flow_through_dashboard(owner_client, db):
                                              "shipping_cost": "5", "ship_days_max": "7", **ev, **sc},
                           follow_redirects=False)
     pid = int(r.headers["location"].rsplit("/", 1)[1])
+    from datetime import UTC, datetime
+    from app.models import OrganicTest
+    db.add(OrganicTest(product_id=pid, rules_version="x", ends_at=datetime.now(UTC), status="green"))
+    db.commit()
     r = owner_client.post(f"/products/{pid}/plan-test", data={}, follow_redirects=False)
     assert r.status_code == 303, r.text
     t = db.query(ProductTest).one()
@@ -92,3 +96,20 @@ def test_unevidenced_product_cannot_be_tested_via_dashboard(owner_client):
                                              "shipping_cost": "5", "ship_days_max": "7"}, follow_redirects=False)
     pid = int(r.headers["location"].rsplit("/", 1)[1])
     assert "confidence 0%" in owner_client.post(f"/products/{pid}/plan-test", data={}).text
+
+
+def test_organic_flow_through_dashboard(owner_client, db):
+    r = owner_client.post("/products", data={"name": "Drawer organizer", "category": "Home organization",
+                                             "price": "39.99", "product_cost": "7", "shipping_cost": "5",
+                                             "ship_days_max": "6"}, follow_redirects=False)
+    pid = int(r.headers["location"].rsplit("/", 1)[1])
+    r = owner_client.post(f"/products/{pid}/organic", follow_redirects=False)
+    assert r.status_code == 303
+    url = r.headers["location"]
+    owner_client.post(url + "/post", data={"hook": "Your junk drawer, fixed in 10 seconds", "angle": "before_after",
+                                           "platforms": ["tiktok", "instagram", "youtube"]})
+    owner_client.post(url + "/metrics", data={"platform": "tiktok", "views": "1200", "page_visits": "45",
+                                              "checkouts": "1", "purchases": "1", "source_note": "Shopify UTM"})
+    owner_client.post(url + "/evaluate")
+    page = owner_client.get(url).text
+    assert "GREEN" in page and "1/28" in page and "3.75%" in page

@@ -1,5 +1,17 @@
 # Development log
 
+## 2026-12-06 — Organic-first validation ✅
+- Owner chose focus categories: Home organization, Cleaning tools, Travel accessories.
+- Owner rules for organic testing encoded (`app/organic/`, rules in `app/testing/rules.py`).
+- GREEN / YELLOW / RED decision logic + PARKED for "still too little reach after the one extension".
+- Content post log with repeat detection, cumulative per-platform metrics with mandatory source.
+- Verified-purchase filter (test/cancelled/unpaid/fraud/non-organic/duplicate) ready for Shopify data.
+- Paid test plans now require a GREEN organic result.
+- Bug found by tests and fixed: cached relationship lists went stale inside a session (duplicate
+  hooks were not detected and totals were read as zero); services now read from the DB.
+- Migration 0003. 89 tests passing; organic flow verified in a browser.
+- **Awaiting owner confirmation:** 250 visits = adequate traffic; interest = 3 ATC or 2 checkouts.
+
 ## 2026-12-06 — Owner kill rules, test planning, capital protection ✅
 - `app/testing/rules.py`: owner rules as immutable code (version `owner-2026-12-06`).
 - `app/testing/plan.py`: mandatory test plan (all 8 required figures + stop conditions),

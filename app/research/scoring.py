@@ -156,3 +156,11 @@ def score(inp: ScoreInput) -> ScoreResult:
 
     return ScoreResult(total=round(total, 1), confidence=round(backed / judgement_weight, 2),
                        breakdown=breakdown, knockouts=knockouts, unit_economics=ue.as_dict())
+
+
+def latest_score(db, product_id: int):
+    """Latest persisted score, read from the DB (never from a possibly stale relationship list)."""
+    from sqlalchemy import select
+    from app.models import ProductScore
+    return db.scalar(select(ProductScore).where(ProductScore.product_id == product_id)
+                     .order_by(ProductScore.id.desc()).limit(1))

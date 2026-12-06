@@ -32,6 +32,10 @@ NOT_BUILT = {"suppliers": ("Supplier comparison", 2), "store": ("Store (Shopify)
 
 def render(request: Request, name: str, **ctx):
     db = ctx.pop("db", None)
+    if name == "product.html" and db is not None and "organic_tests" not in ctx:
+        from app.models import OrganicTest as _OT
+        ctx["organic_tests"] = db.scalars(select(_OT).where(_OT.product_id == ctx["p"].id)
+                                          .order_by(_OT.id.desc())).all()
     pending = 0
     if db is not None:
         pending = len(db.scalars(select(Approval.id).where(Approval.status == "pending")).all())
@@ -218,3 +222,52 @@ def test_op(tid: int, op: str, request: Request, db: Session = Depends(get_db),
     except (tests_svc.TestStateError, permissions.PermissionError_, ValueError, TypeError) as e:
         return test_page(tid, request, db, error=str(e))
     return RedirectResponse(f"/tests/{tid}", status_code=303)
+
+
+# ---------------- Organic validation ----------------
+from app.models import OrganicTest  # noqa: E402
+from app.organic import service as org  # noqa: E402
+from app.organic.evaluate import TRACKED  # noqa: E402
+
+
+@router.post("/products/{pid}/organic", dependencies=owner)
+def organic_start(pid: int, request: Request, db: Session = Depends(get_db)):
+    p = db.get(Product, pid)
+    if not p:
+        return RedirectResponse("/products", status_code=303)
+    try:
+        t = org.start(db, p)
+    except org.OrganicError as e:
+        return render(request, "product.html", db=db, p=p, s=p.scores[0] if p.scores else None, error=str(e))
+    return RedirectResponse(f"/organic/{t.id}", status_code=303)
+
+
+@router.get("/organic/{tid}", response_class=HTMLResponse, dependencies=owner)
+def organic_page(tid: int, request: Request, db: Session = Depends(get_db), error: str | None = None):
+    t = db.get(OrganicTest, tid)
+    if not t:
+        return RedirectResponse("/products", status_code=303)
+    posts = org._posts(db, t)
+    target = RULES.organic_posts_target + (RULES.organic_extension_posts if t.extended else 0)
+    return render(request, "organic.html", db=db, t=t, p=t.product, posts=posts, tot=org.totals(db, t),
+                  per=org.latest_by_platform(db, t), original=org.original_posts(db, t), target=target,
+                  platforms=org.PLATFORMS, angles=org.ANGLES, tracked=TRACKED, rules=RULES, error=error)
+
+
+@router.post("/organic/{tid}/{op}", dependencies=owner)
+async def organic_op(tid: int, op: str, request: Request, db: Session = Depends(get_db)):
+    f = await request.form()
+    try:
+        if op == "post":
+            org.add_post(db, tid, hook=f.get("hook", ""), angle=f.get("angle", ""),
+                         platforms=f.getlist("platforms"), url=f.get("url", ""))
+        elif op == "metrics":
+            org.record_metrics(db, tid, f.get("platform", ""), {k: f.get(k) for k in TRACKED},
+                               f.get("source_note", ""))
+        elif op == "evaluate":
+            org.evaluate(db, tid, actor="owner")
+        elif op == "extend":
+            org.extend(db, tid, f.get("reason", ""), actor="owner")
+    except (org.OrganicError, ValueError) as e:
+        return organic_page(tid, request, db, error=str(e))
+    return RedirectResponse(f"/organic/{tid}", status_code=303)
