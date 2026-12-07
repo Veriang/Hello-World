@@ -46,16 +46,30 @@ see finances or spend money. Every rejected login is audited.
 | `POST /api/content/organic/{id}/metrics` | Cumulative metrics per platform/creative with source note |
 | `GET /api/content/organic/{id}/performance` | Creatives and angles ranked by purchases > checkouts > ATC > genuine visits |
 | `POST /api/content/usage` | Report credits used (tool, cost_cents, videos_generated). Cannot buy anything |
+| `POST /api/content/organic/{id}/research` | Research brief: sourced observations in 4 sections (required before the first video) |
+| `POST /api/content/organic/{id}/strategy` | At least 4 distinct angles, each a hypothesis citing research items |
+| `GET /api/content/organic/{id}/creative` | Readiness, research brief and strategy |
+| `POST /api/content/posts/{id}/review` | Mark a video supported / not_supported / inconclusive against its hypothesis |
+| `GET /api/content/learning` | What works across all products: by angle, audience, emotion, hypothesis |
+
+Every video must name `hypothesis_key`, `hypothesis`, `target_audience`, `intended_emotion` and
+`call_to_action`. See docs/ACTIVATION_REVIEW.md §4.
 
 All endpoints answer 423 until the owner activates the system. Videos showing the product with supplier
 footage need `footage_accuracy_checked: true`; add `concept` to describe the story.
 
-Recommended loop for your system: read `/active` → generate a video with an unused hook/angle →
-log it → publish with the returned tracking link → report metrics daily.
+Recommended loop for your system:
+1. Research competitors, customer language, use cases and positioning, with sources.
+2. Submit the research brief, then a strategy of hypotheses.
+3. For each video, pick a hypothesis, write an original hook, log the video and publish it with the returned
+   tracking link.
+4. Report metrics daily.
+5. Review each video against its hypothesis.
+6. Read `/learning` before planning the next round.
 
 ## No physical inspection → supplier risk score first
 An organic test can only start when the supplier risk assessment is ACCEPTABLE, or you approved an
-exception. See docs/ACTIVATION_REVIEW.md §1.
+exception. Assessments are built only from sourced findings. See docs/ACTIVATION_REVIEW.md §1 and §3.
 
 ## Differentiation (owner 2026-12-07)
 Compete on **story and hook**: scroll-stopping openings, problems, use cases, emotional angles and AI-built

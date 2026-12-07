@@ -55,13 +55,20 @@ def test_activation_requires_every_review_item(db):
     assert not is_active(db)
     with pytest.raises(NotActive):
         require_active(db)
-    with pytest.raises(ValueError, match="content API"):
+    with pytest.raises(ValueError, match="traffic-quality"):
         set_active(db, True, list(REVIEW_ITEMS[:-1]))
     set_active(db, True, list(REVIEW_ITEMS), "reviewed with my wife")
     assert is_active(db)
     set_active(db, False, [])
     assert not is_active(db)
     assert db.query(AuditLog).filter(AuditLog.action.like("system.%")).count() == 2
+
+
+def test_activation_lapses_when_the_reviewed_rules_change(db, monkeypatch):
+    from app import activation
+    set_active(db, True, list(REVIEW_ITEMS))
+    monkeypatch.setattr(activation, "REVIEW_VERSION", "next-version")
+    assert not is_active(db)                       # switches OFF, never on
 
 
 def test_audit_redacts_credentials(db):

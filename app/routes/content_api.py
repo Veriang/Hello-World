@@ -19,6 +19,7 @@ from app.content_budget import ContentBudgetError, record_usage
 from app.config import get_settings
 from app.db import get_db
 from app.models import OrganicTest
+from app.organic import creative
 from app.organic import service as org
 from app.organic.evaluate import COUNTED
 from app.testing.rules import RULES
@@ -54,11 +55,15 @@ def active(db: Session = Depends(get_db)):
             "ends_at": t.ends_at.isoformat(), "original_posts": org.original_posts(db, t), "target": target,
             "used_hooks": [{"hook": p.hook, "angle": p.angle} for p in posts],
             "allowed_angles": org.ANGLES, "allowed_media_sources": org.MEDIA_SOURCES,
+            "creative_readiness": creative.readiness(db, t.id),
             "rules": ["AI footage may not depict the product or its function; demos = real supplier footage",
                       "supplier footage only when checked to accurately represent the actual product",
                       "compete on story and hook; do not simply repost supplier footage with new captions",
                       "licence/permission reference required", "AI-generated/mixed content must carry the AI label",
-                      "same hook + angle = repeat (not counted)", "no unverifiable or misleading claims"],
+                      "same hook + angle = repeat (not counted)", "no unverifiable or misleading claims",
+                      "research brief + strategy before the first video; every video names its hypothesis",
+                      "study competitors for patterns only: never copy their videos, scripts or branding",
+                      "AI summaries are not sources: cite what was actually observed (URL + date)"],
         })
     return out
 
@@ -75,6 +80,11 @@ class PostIn(BaseModel):
     footage_accuracy_checked: bool = False
     concept: str = Field(default="", description="story / problem / use case / emotional angle")
     product_url: str | None = Field(default=None, description="https product page URL to build tracking links")
+    hypothesis_key: str = Field(default="", description="key of the strategy hypothesis this video tests")
+    hypothesis: str = Field(default="", description="why this hook should work for this audience")
+    target_audience: str = ""
+    intended_emotion: str = ""
+    call_to_action: str = ""
 
 
 @router.post("/organic/{tid}/posts", dependencies=auth, status_code=201)
@@ -84,7 +94,9 @@ def add_post(tid: int, body: PostIn, db: Session = Depends(get_db)):
                          media_source=body.media_source, license_ref=body.license_ref,
                          depicts_product=body.depicts_product, ai_label_applied=body.ai_label_applied,
                          url=body.url, footage_accuracy_checked=body.footage_accuracy_checked,
-                         concept=body.concept, actor=ACTOR)
+                         concept=body.concept, hypothesis_key=body.hypothesis_key, hypothesis=body.hypothesis,
+                         target_audience=body.target_audience, intended_emotion=body.intended_emotion,
+                         call_to_action=body.call_to_action, actor=ACTOR)
         links = {}
         if body.product_url:
             t = db.get(OrganicTest, tid)
@@ -140,3 +152,59 @@ def usage(body: UsageIn, db: Session = Depends(get_db)):
     except ContentBudgetError as e:
         raise HTTPException(422, str(e)) from e
     return {"usage_id": u.id}
+
+
+# ---------- creative research, strategy, learning ----------
+class ResearchIn(BaseModel):
+    items: list[dict] = Field(description="[{section, kind, observation, source_url, accessed_on, source_type, "
+                                          "quote?, their_hook?, derived_from?}]")
+
+
+class StrategyIn(BaseModel):
+    hypotheses: list[dict] = Field(description="[{key, angle, hook_idea, hypothesis, audience, emotion, cta, "
+                                               "evidence: [research item numbers]}]")
+
+
+class ReviewIn(BaseModel):
+    result: str
+    note: str
+
+
+@router.post("/organic/{tid}/research", dependencies=auth, status_code=201)
+def research(tid: int, body: ResearchIn, db: Session = Depends(get_db)):
+    try:
+        r = creative.submit_research(db, tid, body.items, ACTOR)
+    except creative.CreativeError as e:
+        raise HTTPException(422, str(e)) from e
+    return {"research_id": r.id, "items": len(r.items)}
+
+
+@router.post("/organic/{tid}/strategy", dependencies=auth, status_code=201)
+def strategy(tid: int, body: StrategyIn, db: Session = Depends(get_db)):
+    try:
+        s = creative.submit_strategy(db, tid, body.hypotheses, ACTOR)
+    except creative.CreativeError as e:
+        raise HTTPException(422, str(e)) from e
+    return {"strategy_id": s.id, "hypotheses": [h["key"] for h in s.hypotheses]}
+
+
+@router.get("/organic/{tid}/creative", dependencies=auth)
+def creative_state(tid: int, db: Session = Depends(get_db)):
+    r, s = creative.latest_research(db, tid), creative.latest_strategy(db, tid)
+    return {"readiness": creative.readiness(db, tid), "research": r.items if r else None,
+            "strategy": s.hypotheses if s else None}
+
+
+@router.post("/posts/{post_id}/review", dependencies=auth)
+def review(post_id: int, body: ReviewIn, db: Session = Depends(get_db)):
+    try:
+        p = creative.review_post(db, post_id, body.result, body.note, ACTOR)
+    except creative.CreativeError as e:
+        raise HTTPException(422, str(e)) from e
+    return {"post_id": p.id, "hypothesis_result": p.hypothesis_result}
+
+
+@router.get("/learning", dependencies=auth)
+def learning(db: Session = Depends(get_db)):
+    """Creative results across all products/tests. Contains no money, customer or supplier data."""
+    return creative.learning(db)

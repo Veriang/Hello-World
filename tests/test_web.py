@@ -108,20 +108,31 @@ def test_organic_flow_through_dashboard(owner_client, db):
     pid = int(r.headers["location"].rsplit("/", 1)[1])
     # blocked until the supplier is assessed (never inspected physically)
     assert "no supplier risk assessment" in owner_client.post(f"/products/{pid}/organic").text
-    page = owner_client.post(f"/products/{pid}/supplier", data={
-        "supplier_name": "CJ seller", "rating": "4.8", "total_orders": "2500", "months_selling_this_product": "8",
-        "refund_policy": "Refund if damaged or lost", "return_policy": "Return within 30 days",
-        "dispute_policy": "CJ dispute centre", "product_reviews_count": "80", "latest_review_date": "2026-11-30",
-        "reviews_analyzed": "40", "negative_quality_reviews": "1", "response_rate_pct": "95",
-        "on_time_fulfillment_pct": "97", "sources": "CJ product page (test)"}).text
-    assert "ACCEPTABLE" in page, page[:2000]
+    from datetime import UTC, datetime
+
+    from tests.conftest import URL, good_findings, hyp, ready_creative
+    today = datetime.now(UTC).date()
+    bad = owner_client.post(f"/products/{pid}/finding", data={
+        "item": "supplier_rating", "value": "4.8", "status": "verified", "scope": "supplier",
+        "source_type": "ai_summary", "source_url": URL, "accessed_on": today.isoformat(),
+        "excerpt": "AI says the rating is 4.8"}).text
+    assert "never primary evidence" in bad
+    for item, (value, excerpt, scope, stype) in good_findings(today).items():
+        owner_client.post(f"/products/{pid}/finding", data={
+            "item": item, "value": value, "status": "verified", "scope": scope, "source_type": stype,
+            "source_url": URL, "accessed_on": today.isoformat(), "excerpt": excerpt, "supplier_name": "CJ seller"})
+    page = owner_client.post(f"/products/{pid}/assess").text
+    assert "ACCEPTABLE" in page and "provisional" in page and "uncertainty" in page, page[:2000]
+    assert "Store rating 4.8" in page                                  # exact evidence shown
     r = owner_client.post(f"/products/{pid}/organic", follow_redirects=False)
     assert r.status_code == 303
     url = r.headers["location"]
-    owner_client.post(url + "/post", data={"hook": "Your junk drawer, fixed in 10 seconds", "angle": "before_after",
+    assert "No videos can be logged yet" in owner_client.get(url).text
+    ready_creative(db, int(url.rsplit("/", 1)[1]))
+    owner_client.post(url + "/post", data={"hook": "Your junk drawer, fixed in 10 seconds",
                                            "media_source": "supplier_footage", "license_ref": "CJ media permission",
                                            "depicts_product": "on", "footage_accuracy_checked": "on",
-                                           "platforms": ["tiktok", "instagram", "youtube"]})
+                                           "platforms": ["tiktok", "instagram", "youtube"], **hyp("demo")})
     page = owner_client.get(url).text
     assert "1/28" in page, page[:3000]
     owner_client.post(url + "/metrics", data={"platform": "tiktok", "views": "1200", "link_clicks": "45",
@@ -171,3 +182,8 @@ def test_finance_shows_content_budget_and_owner_marks_purchase(owner_client, db)
     owner_client.post(f"/finance/approval/{r.approval_id}/purchased", data={"note": "receipt 123"})
     assert db.get(Approval, r.approval_id).status == "executed"
     assert "Mark bought" not in owner_client.get("/finance").text
+
+
+def test_suppliers_page_shows_provisional_calibration(owner_client):
+    page = owner_client.get("/suppliers").text
+    assert "provisional" in page and "tightening" in page

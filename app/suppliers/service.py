@@ -5,8 +5,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import audit
-from app.models import Approval, Product, SupplierAssessment
+from app.models import Approval, Product, SupplierAssessment, SupplierFinding
 from app.permissions import Gate
+from app.suppliers import evidence as evmod
 from app.suppliers.risk import SupplierEvidence, assess
 
 
@@ -21,11 +22,51 @@ def _jsonable(e: SupplierEvidence) -> dict:
     return d
 
 
-def record_assessment(db: Session, product: Product, evidence: SupplierEvidence, actor: str,
-                      today: date | None = None) -> SupplierAssessment:
-    res = assess(evidence, today or datetime.now(UTC).date())
+def record_finding(db: Session, product: Product, *, item: str, value: str = "", source_url: str = "",
+                   source_type: str, accessed_on: date | None, excerpt: str = "", scope: str, status: str,
+                   note: str = "", supplier_name: str = "", actor: str, today: date | None = None,
+                   commit: bool = True) -> SupplierFinding:
+    """Store one sourced finding. Raises evidence.EvidenceError if it breaks a provenance rule."""
+    today = today or datetime.now(UTC).date()
+    try:
+        v = evmod.validate(item=item, value=value, source_url=source_url, source_type=source_type,
+                           accessed_on=accessed_on, excerpt=excerpt, scope=scope, status=status, note=note,
+                           today=today)
+    except evmod.EvidenceError as e:
+        audit.record(db, actor, "supplier.finding", "rejected", product_id=product.id, item=item, why=str(e))
+        db.commit()
+        raise
+    f = SupplierFinding(product_id=product.id, recorded_by=actor, supplier_name=supplier_name.strip(), item=item,
+                        value=v, source_url=source_url.strip(), source_type=source_type, accessed_on=accessed_on,
+                        excerpt=excerpt.strip(), scope=scope, status=status, note=note.strip())
+    db.add(f)
+    db.flush()
+    audit.record(db, actor, "supplier.finding", status, product_id=product.id, item=item, finding_id=f.id,
+                 source_url=f.source_url)
+    if commit:
+        db.commit()
+    return f
+
+
+def findings(db: Session, product_id: int) -> list[SupplierFinding]:
+    return list(db.scalars(select(SupplierFinding).where(SupplierFinding.product_id == product_id)
+                           .order_by(SupplierFinding.id)))
+
+
+def assess_from_findings(db: Session, product: Product, actor: str, today: date | None = None) -> SupplierAssessment:
+    """The only way to create an assessment: built from sourced findings."""
+    today = today or datetime.now(UTC).date()
+    ev, table = evmod.build_evidence(findings(db, product.id), today)
+    return _store(db, product, ev, actor, today, table)
+
+
+def _store(db: Session, product: Product, evidence: SupplierEvidence, actor: str, today: date,
+           provenance: list[dict]) -> SupplierAssessment:
+    res = assess(evidence, today)
+    result = res.as_dict()
+    result["provenance"] = provenance
     a = SupplierAssessment(product_id=product.id, assessed_by=actor, supplier_name=evidence.supplier_name,
-                           evidence=_jsonable(evidence), outcome=res.outcome, points=res.points, result=res.as_dict())
+                           evidence=_jsonable(evidence), outcome=res.outcome, points=res.points, result=result)
     db.add(a)
     db.flush()
     audit.record(db, actor, "supplier.assessed", res.outcome, product_id=product.id, assessment_id=a.id,

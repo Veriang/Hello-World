@@ -4,6 +4,7 @@ import pytest
 
 from app.config import get_settings
 from app.models import AuditLog, Product, ProductScore
+from tests.conftest import hyp, research_items, strategy_hypotheses
 
 TOKEN = "cst_test-token"
 
@@ -22,13 +23,16 @@ def api(client, monkeypatch, db):
     activate(db)
     from app.organic import service as org
     t = org.start(db, p)
+    from tests.conftest import ready_creative
+    ready_creative(db, t.id)
     client.headers["Authorization"] = f"Bearer {TOKEN}"
     return client, t
 
 
 GOOD = {"hook": "Your shower glass, 15 seconds", "angle": "demo", "platforms": ["tiktok", "youtube"],
         "media_source": "supplier_footage", "license_ref": "CJ supplier media permission #123",
-        "product_url": "https://shop.example/products/squeegee", "footage_accuracy_checked": True}
+        "product_url": "https://shop.example/products/squeegee", "footage_accuracy_checked": True,
+        **hyp("demo")}
 
 
 def test_rejects_missing_or_wrong_token(client, db, monkeypatch):
@@ -84,7 +88,7 @@ def test_performance_ranks_by_purchases_not_views(api):
     c, t = api
     a = c.post(f"/api/content/organic/{t.id}/posts", json=GOOD).json()
     b = c.post(f"/api/content/organic/{t.id}/posts", json=dict(GOOD, hook="Nobody cleans glass like this",
-                                                                angle="story", concept="hotel-maid story")).json()
+                                                                **hyp("frustration"), concept="hotel-maid story")).json()
     c.post(f"/api/content/organic/{t.id}/metrics", json={"platform": "tiktok", "post_id": a["post_id"],
            "values": {"views": 90000, "link_clicks": 200, "raw_sessions": 150}, "source_note": "Shopify"})
     c.post(f"/api/content/organic/{t.id}/metrics", json={"platform": "tiktok", "post_id": b["post_id"],
@@ -92,7 +96,7 @@ def test_performance_ranks_by_purchases_not_views(api):
            "source_note": "Shopify"})
     r = c.get(f"/api/content/organic/{t.id}/performance").json()
     assert r["creatives"][0]["creative_code"] == b["creative_code"] and r["creatives"][0]["concept"] == "hotel-maid story"
-    assert r["angles"]["story"]["purchases"] == 1
+    assert r["angles"]["common_frustration"]["purchases"] == 1
 
 
 def test_usage_reporting_cannot_buy_anything(api, db):
@@ -104,3 +108,36 @@ def test_usage_reporting_cannot_buy_anything(api, db):
     assert db.query(Approval).count() == 0
     # nothing was approved/purchased, so usage is flagged to the owner
     assert db.query(Notification).filter_by(level="critical").count() == 1
+
+
+def test_research_strategy_review_and_learning_endpoints(client, db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "content_api_token_hash", hashlib.sha256(TOKEN.encode()).hexdigest())
+    from app.organic import service as org
+    from tests.conftest import activate, approve_supplier
+    p = Product(name="Drawer organizer", category="Home organization")
+    db.add(p)
+    db.flush()
+    db.add(ProductScore(product_id=p.id, scoring_version="v1", total=70, confidence=0.7, breakdown={}, knockouts=[],
+                        inputs={}))
+    db.commit()
+    approve_supplier(db, p)
+    activate(db)
+    t = org.start(db, p)
+    h = {"Authorization": f"Bearer {TOKEN}"}
+    post = dict(GOOD, hook="Pipes in the way?", **hyp("pipes"))
+    assert "research brief" in client.post(f"/api/content/organic/{t.id}/posts", json=post, headers=h).json()["detail"]
+    assert client.get("/api/content/active", headers=h).json()[0]["creative_readiness"]["ready"] is False
+    bad = client.post(f"/api/content/organic/{t.id}/research", json={"items": research_items()[:5]}, headers=h)
+    assert bad.status_code == 422
+    assert client.post(f"/api/content/organic/{t.id}/research", json={"items": research_items()},
+                       headers=h).status_code == 201
+    assert client.post(f"/api/content/organic/{t.id}/strategy", json={"hypotheses": strategy_hypotheses()},
+                       headers=h).status_code == 201
+    assert client.get(f"/api/content/organic/{t.id}/creative", headers=h).json()["readiness"]["ready"]
+    pid = client.post(f"/api/content/organic/{t.id}/posts", json=post, headers=h).json()["post_id"]
+    r = client.post(f"/api/content/posts/{pid}/review", json={"result": "supported", "note": "looks great to me so far, I like it"},
+                    headers=h)
+    assert r.status_code == 422 and "inconclusive" in r.json()["detail"]
+    lr = client.get("/api/content/learning", headers=h).json()
+    assert lr["angle"][0]["value"] == "problem_solution"
+    assert "cents" not in str(lr) and "supplier" not in str(lr).lower()

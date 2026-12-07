@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}
+<h1>Suppliers</h1>
+<p class="note">Supplier scores are <b>{{ cal.status }}</b> (threshold {{ cal.threshold }} points). The calibration report compares scores with real customer outcomes. It can only suggest <b>tightening</b>; nothing changes automatically.</p>
+<h2>Latest assessment per product</h2><div class="scroll"><table><tr><th>Product</th><th>Supplier</th><th>Outcome</th><th>Points</th><th>Risk</th><th>Uncertainty</th><th>Date</th></tr>
+{% for a in latest %}<tr><td><a href="/products/{{ a.product_id }}">{{ names.get(a.product_id, a.product_id) }}</a></td><td>{{ a.supplier_name }}</td><td>{{ a.outcome|upper }}</td><td>{{ a.points }}</td>
+<td>{{ a.result.risk_points }}</td><td>{{ a.result.uncertainty_points }}</td><td>{{ a.at.strftime('%Y-%m-%d') }}</td></tr>{% else %}<tr><td colspan="7">No assessments yet.</td></tr>{% endfor %}</table></div>
+<h2>Calibration against real outcomes</h2>
+<div class="scroll"><table><tr><th>Product</th><th>Outcome</th><th>Points</th><th>Delivered orders</th><th>Quality-complaint rate</th><th>Refund rate</th><th>Enough data?</th></tr>
+{% for r in cal.products %}<tr><td>{{ r.product }}</td><td>{{ r.outcome }}</td><td>{{ r.points }}</td><td>{{ r.delivered_orders }}</td><td>{{ '%.0f'|format(r.quality_complaint_rate*100) }}%</td><td>{{ '%.0f'|format(r.refund_rate*100) }}%</td><td>{{ 'yes' if r.enough_data else 'not yet' }}</td></tr>{% else %}<tr><td colspan="7">No delivered orders yet: nothing to learn from.</td></tr>{% endfor %}</table></div>
+{% if cal.suggestions %}<h2>Suggestions (tightening only, your code change)</h2><ul>{% for x in cal.suggestions %}<li class="warn">{{ x }}</li>{% endfor %}</ul>{% endif %}
+{% endblock %}

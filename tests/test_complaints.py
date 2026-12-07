@@ -1,100 +1,140 @@
-"""Customer-risk early warning (owner rules 2026-12-07)."""
+"""Ongoing quality monitoring (owner rules 2026-12-07). SIMULATED orders/complaints only."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from app import ledger
 from app.customers import complaints as cx
-from app.models import Approval, LedgerEntry, Notification, Order, Product
+from app.models import Approval, InvestigationFlag, LedgerEntry, Notification, Order, Product
 from app.permissions import Gate, decide
 
+T0 = datetime(2027, 1, 1, tzinfo=UTC)
 
-def _setup(db, delivered=12):
+
+def _setup(db, delivered=40):
     p = Product(name="Packing cubes", category="Travel accessories")
     db.add(p)
     db.flush()
-    t0 = datetime(2027, 1, 1, tzinfo=UTC)
     orders = []
     for i in range(delivered):
-        o = Order(product_id=p.id, external_id=f"#{1000 + i}", delivered_at=t0 + timedelta(days=i), amount_cents=3999)
+        o = Order(product_id=p.id, external_id=f"#{p.id}-{1000 + i}", delivered_at=T0 + timedelta(hours=i),
+                  amount_cents=3999)
         db.add(o)
         orders.append(o)
     db.commit()
     return p, orders
 
 
-def test_one_quality_complaint_does_not_pause(db):
-    p, o = _setup(db)
-    cx.record_complaint(db, p.id, "damage", "arrived crushed", "agent:customer_service", o[0].id)
-    assert cx.can_sell(db, p.id)
+def q(db, p, o, cat="damage"):
+    return cx.record_complaint(db, p.id, cat, "test complaint", "agent:customer_service", o.id if o else None)
 
 
-def test_two_quality_complaints_in_first_10_delivered_orders_pause_and_notify(db):
-    p, o = _setup(db)
-    cx.record_complaint(db, p.id, "poor_materials", "zipper broke", "agent:customer_service", o[1].id)
-    cx.record_complaint(db, p.id, "not_as_described", "smaller than pictured", "agent:customer_service", o[4].id)
-    assert not cx.can_sell(db, p.id)
-    st = cx.sales_state(db, p.id)
-    assert st.severity == "quality"
-    n = db.query(Notification).one()
-    assert n.level == "warning" and "paused" in n.title
-
-
-def test_two_complaints_on_the_same_order_count_once(db):
-    p, o = _setup(db)
-    cx.record_complaint(db, p.id, "damage", "a", "agent:customer_service", o[2].id)
-    cx.record_complaint(db, p.id, "defect", "b", "agent:customer_service", o[2].id)
-    assert cx.can_sell(db, p.id)
-
-
-def test_complaints_outside_first_10_delivered_orders_do_not_trigger(db):
-    p, o = _setup(db)
-    cx.record_complaint(db, p.id, "damage", "a", "agent:customer_service", o[10].id)
-    cx.record_complaint(db, p.id, "damage", "b", "agent:customer_service", o[11].id)
-    assert cx.can_sell(db, p.id)
-
-
-def test_shipping_delays_are_tracked_but_not_quality(db):
-    p, o = _setup(db)
-    for i in range(3):
-        cx.record_complaint(db, p.id, "shipping_delay", "late", "agent:customer_service", o[i].id)
-    assert cx.can_sell(db, p.id) and cx.summary(db, p.id)["other_complaints"] == 3
-
-
+# ---------- safety ----------
 def test_any_safety_complaint_pauses_immediately_and_escalates(db):
-    p, _ = _setup(db, delivered=0)
-    cx.record_complaint(db, p.id, "safety", "sharp edge cut a finger", "agent:customer_service")
+    p, o = _setup(db, delivered=0)
+    q(db, p, None, "safety")
     assert not cx.can_sell(db, p.id)
     assert db.query(Notification).one().level == "critical"
 
 
 def test_safety_overrides_a_quality_pause(db):
     p, o = _setup(db)
-    cx.record_complaint(db, p.id, "damage", "a", "agent:customer_service", o[0].id)
-    cx.record_complaint(db, p.id, "damage", "b", "agent:customer_service", o[1].id)
-    cx.record_complaint(db, p.id, "safety", "c", "agent:customer_service", o[2].id)
+    q(db, p, o[0]), q(db, p, o[1]), q(db, p, o[2], "safety")
     assert cx.sales_state(db, p.id).severity == "safety"
-    assert db.query(Notification).filter_by(level="critical").count() == 1
 
 
+# ---------- 2 in any rolling 20 ----------
+def test_one_quality_complaint_does_not_pause(db):
+    p, o = _setup(db)
+    q(db, p, o[0])
+    assert cx.can_sell(db, p.id)
+
+
+def test_two_different_orders_within_20_pause_even_after_the_first_10(db):
+    p, o = _setup(db)
+    q(db, p, o[25], "poor_materials")
+    q(db, p, o[39], "not_as_described")              # positions 25 and 39: inside one window of 20
+    assert not cx.can_sell(db, p.id)
+    st = cx.sales_state(db, p.id)
+    assert st.severity == "quality" and "within 20" in st.reason
+    assert db.query(Notification).one().level == "warning"
+
+
+def test_two_complaints_further_apart_than_20_orders_do_not_pause(db):
+    p, o = _setup(db)
+    q(db, p, o[0]), q(db, p, o[20])
+    assert cx.can_sell(db, p.id)
+
+
+def test_two_complaints_on_the_same_order_count_once_for_the_20_rule(db):
+    p, o = _setup(db)
+    q(db, p, o[2], "damage"), q(db, p, o[2], "defect")
+    assert cx.can_sell(db, p.id)
+
+
+# ---------- 3 in any rolling 30 ----------
+def test_three_complaints_within_30_pause(db):
+    p, o = _setup(db)
+    # same order twice (counts once for the 20 rule) + another order 25 later: only the 30 rule fires
+    q(db, p, o[5], "damage"), q(db, p, o[5], "defect"), q(db, p, o[30], "damage")
+    assert not cx.can_sell(db, p.id)
+    assert "within 30" in cx.sales_state(db, p.id).reason
+
+
+def test_quality_complaints_without_an_order_are_counted_conservatively(db):
+    p, o = _setup(db)
+    q(db, p, o[39]), q(db, p, None, "defect")        # unlinked = newest position
+    assert not cx.can_sell(db, p.id)
+
+
+def test_window_never_resets(db):
+    p, o = _setup(db, delivered=200)
+    q(db, p, o[180]), q(db, p, o[195])
+    assert not cx.can_sell(db, p.id)
+
+
+def test_shipping_delays_are_tracked_but_never_pause(db):
+    p, o = _setup(db)
+    for i in range(5):
+        q(db, p, o[i], "shipping_delay")
+    assert cx.can_sell(db, p.id) and cx.summary(db, p.id)["other_complaints"] == 5
+
+
+def test_quality_categories_tracked_separately(db):
+    p, o = _setup(db)
+    for c in ("damage", "defect", "poor_materials", "not_as_described", "other_quality"):
+        q(db, p, o[0], c)
+    by = cx.by_category(db, p.id)
+    assert all(by[c] == 1 for c in ("damage", "defect", "poor_materials", "not_as_described", "other_quality"))
+
+
+# ---------- owner decides; nothing automatic ----------
 def test_no_automatic_resume_only_owner_with_reason(db):
     p, o = _setup(db)
-    cx.record_complaint(db, p.id, "damage", "a", "agent:customer_service", o[0].id)
-    cx.record_complaint(db, p.id, "damage", "b", "agent:customer_service", o[1].id)
+    q(db, p, o[0]), q(db, p, o[1])
     with pytest.raises(cx.ComplaintError, match="only the owner"):
         cx.resume_sales(db, p.id, "the supplier promised better packaging", actor="agent:ceo")
     with pytest.raises(cx.ComplaintError):
         cx.resume_sales(db, p.id, "ok")
     cx.resume_sales(db, p.id, "Supplier switched to boxed packaging, photos verified")
     assert cx.can_sell(db, p.id)
-    # the acknowledged complaints do not re-trigger; a NEW one in the window does
-    cx.record_complaint(db, p.id, "defect", "c", "agent:customer_service", o[3].id)
+    q(db, p, o[30])                                  # far from the reviewed ones: no new window
+    assert cx.can_sell(db, p.id)
+    q(db, p, o[35])                                  # new pair within 20: pause again
+    assert not cx.can_sell(db, p.id)
+
+
+def test_reviewed_complaints_plus_one_new_nearby_pause_again(db):
+    p, o = _setup(db)
+    q(db, p, o[0]), q(db, p, o[1])
+    cx.resume_sales(db, p.id, "Reviewed: packaging changed, risk accepted for now")
+    q(db, p, o[3])                                   # new complaint inside the same 20-window
     assert not cx.can_sell(db, p.id)
 
 
 def test_resume_through_approval_queue(db):
     p, _ = _setup(db, delivered=0)
-    cx.record_complaint(db, p.id, "safety", "x", "agent:customer_service")
+    q(db, p, None, "safety")
     r = Gate(db).check("agent:ceo", "store.resume_sales", {"product_id": p.id},
                        reason="Customer misused the product; no defect found after investigation")
     assert not r.allowed and cx.sales_state(db, p.id).paused
@@ -105,9 +145,49 @@ def test_resume_through_approval_queue(db):
 def test_pausing_causes_no_spending_or_supplier_change(db):
     p, o = _setup(db)
     before = ledger.summary(db)
-    cx.record_complaint(db, p.id, "damage", "a", "agent:customer_service", o[0].id)
-    cx.record_complaint(db, p.id, "damage", "b", "agent:customer_service", o[1].id)
+    q(db, p, o[0]), q(db, p, o[1])
     assert ledger.summary(db) == before and db.query(Approval).count() == 0
+
+
+# ---------- trends: flag for investigation, never pause ----------
+def test_refunds_increase_flags_for_investigation_without_pausing(db):
+    p, o = _setup(db)
+    cx.record_refund(db, p.id, 3999, "changed mind", o[0].id)        # baseline: 1 in first 20
+    cx.record_refund(db, p.id, 3999, "broken", o[25].id)
+    assert db.query(InvestigationFlag).count() == 0                  # 1 recent: not yet
+    cx.record_refund(db, p.id, 3999, "broken", o[30].id)
+    cx.record_refund(db, p.id, 3999, "broken", o[33].id)             # 3 recent (15%) vs 5% earlier
+    f = db.query(InvestigationFlag).one()
+    assert f.metric == "refunds" and cx.can_sell(db, p.id)
+    assert db.query(Notification).filter(Notification.title.like("Investigate refunds%")).count() == 1
+
+
+def test_stable_rate_is_not_flagged(db):
+    p, o = _setup(db, delivered=40)
+    for i in (2, 8, 22, 28):                                         # 2 per 20 before and after
+        cx.record_refund(db, p.id, 3999, "x", o[i].id)
+    assert db.query(InvestigationFlag).count() == 0
+
+
+def test_flag_resolution_and_no_repeat_without_new_events(db):
+    p, o = _setup(db, delivered=10)
+    cx.record_chargeback(db, p.id, 3999, "not received", o[1].id)
+    cx.record_chargeback(db, p.id, 3999, "not received", o[2].id)
+    f = db.query(InvestigationFlag).one()
+    with pytest.raises(cx.ComplaintError):
+        cx.resolve_flag(db, f.id, "short")
+    cx.resolve_flag(db, f.id, "Carrier lost a batch; filed claims with CJ")
+    cx.check_trends(db, p.id)
+    assert db.query(InvestigationFlag).count() == 1
+    cx.record_chargeback(db, p.id, 3999, "not received", o[3].id)
+    assert db.query(InvestigationFlag).count() == 2
+
+
+def test_not_as_described_trend_flagged(db):
+    p, o = _setup(db, delivered=10)
+    q(db, p, o[0], "not_as_described")
+    q(db, p, o[0], "not_as_described")
+    assert db.query(InvestigationFlag).filter_by(metric="not_as_described").count() == 1
 
 
 def test_refunds_chargebacks_and_complaints_are_separate(db):
@@ -116,17 +196,16 @@ def test_refunds_chargebacks_and_complaints_are_separate(db):
     cx.record_chargeback(db, p.id, 3999, "item not received", o[1].id)
     s = cx.summary(db, p.id)
     assert s["refunds"] == 1 and s["chargebacks"] == 1 and s["quality_complaints"] == 0
-    kinds = {e.kind for e in db.query(LedgerEntry)}
-    assert kinds == {"refund", "chargeback"}
+    assert {e.kind for e in db.query(LedgerEntry)} == {"refund", "chargeback"}
     assert ledger.summary(db)["refunds_and_chargebacks"] == 7998
 
 
 def test_unknown_category_and_foreign_order_rejected(db):
     p, o = _setup(db)
-    q = Product(name="other")
-    db.add(q)
+    other = Product(name="other")
+    db.add(other)
     db.commit()
     with pytest.raises(cx.ComplaintError):
         cx.record_complaint(db, p.id, "meh", "x", "owner")
     with pytest.raises(cx.ComplaintError):
-        cx.record_complaint(db, q.id, "damage", "x", "owner", o[0].id)
+        cx.record_complaint(db, other.id, "damage", "x", "owner", o[0].id)

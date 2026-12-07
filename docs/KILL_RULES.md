@@ -25,10 +25,14 @@ fingerprint of its plan; a plan changed after approval cannot be evaluated.
 | Inconclusive → stop and request approval | Reaching the budget without a clear pass ends the test as `inconclusive`; any further spend is a new approval |
 | *(added)* No real money on simulated or unevidenced products | Plan refused if product is simulated, failed knockouts, or evidence confidence < 60% *(proposal — confirm)* |
 
-## Customer-risk early warning (owner 2026-12-07)
-- Two or more orders with quality complaints within the first 10 delivered orders → new sales paused automatically, you're notified.
-- Any safety complaint → immediate pause plus a critical alert.
-- No automatic resume, supplier change or spending. Refunds, chargebacks and complaints are tracked separately.
+## Ongoing quality monitoring (owner 2026-12-07, revised)
+- Any safety complaint → immediate pause + critical alert.
+- 2 quality complaints from different orders within any 20 consecutive delivered orders → pause + alert.
+- 3 quality complaints within any 30 consecutive delivered orders → pause + alert.
+- Windows slide over all orders and never reset.
+- A significant increase in refunds, chargebacks or not-as-described complaints → investigation flag (no pause).
+- Pauses are not terminations. You review the evidence and decide whether to resume. There is no automatic
+  resume, supplier change or spending.
 - Details: docs/ACTIVATION_REVIEW.md §2.
 
 ## Interpretation I made (please confirm)

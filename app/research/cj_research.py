@@ -23,8 +23,8 @@ from app.finance.unit_economics import UnitInputs
 from app.integrations.cj import CJClient, CJError
 from app.models import Product, Supplier, SupplierOffer
 from app.research.scoring import Evidence
-from app.suppliers.risk import SupplierEvidence
-from app.suppliers.service import record_assessment
+from app.integrations.cj import BASE
+from app.suppliers.service import assess_from_findings, record_finding
 from app.testing.plan import product_kill_reasons
 from app.testing.rules import FOCUS_CATEGORIES, RULES
 
@@ -91,6 +91,39 @@ def _reviews_evidence(raw: dict, today: date) -> dict:
             "latest": max(dates) if dates else None,
             "avg_score": round(sum(scores) / len(scores), 2) if scores else None,
             "negative_examples": [str(it.get("comment", ""))[:160] for it in neg[:5]]}
+
+
+def _record_findings(db: Session, prod: Product, p: dict, pid: str, rv: dict | None, today: date) -> None:
+    """Only what the CJ API actually returned, quoted. Supplier rating, order history, policies, response rate
+    and fulfillment history are NOT in the API and are left for sourced research (assessment: INSUFFICIENT)."""
+    sup = str(p.get("supplierName") or "")
+    base = dict(source_type="cj_api", accessed_on=today, scope="product", supplier_name=sup,
+                actor="agent:supplier_research", today=today, commit=False)
+    created = p.get("createAt")
+    if isinstance(created, (int, float)):
+        d = datetime.fromtimestamp(created / 1000, UTC).date().isoformat()
+        record_finding(db, prod, item="product_listed_since", value=d, status="verified",
+                       source_url=f"{BASE}/product/listV2?keyWord=&pid={pid}",
+                       excerpt=f"listV2 product {pid}: createAt={created} ({d})",
+                       note="CJ listing creation date: proves how long the product is listed, not sales volume", **base)
+    if rv is None:
+        return
+    url = f"{BASE}/product/productComments?pid={pid}"
+    record_finding(db, prod, item="product_review_count", value=str(rv["total"]), status="verified", source_url=url,
+                   excerpt=f"productComments pid={pid}: total={rv['total']}", **base)
+    if rv["latest"]:
+        record_finding(db, prod, item="latest_review_date", value=rv["latest"].isoformat(), status="verified",
+                       source_url=url, excerpt=f"newest commentDate in returned page: {rv['latest'].isoformat()}",
+                       **base)
+    if rv["analyzed"]:
+        record_finding(db, prod, item="reviews_analyzed", value=str(rv["analyzed"]), status="verified",
+                       source_url=url, excerpt=f"productComments returned {rv['analyzed']} reviews (first page)",
+                       **base)
+        quotes = " | ".join(rv["negative_examples"]) or "no review matched the quality keywords"
+        record_finding(db, prod, item="negative_quality_reviews", value=str(rv["negative"]), status="inferred",
+                       source_url=url, excerpt=f"{rv['negative']} keyword matches: {quotes}"[:2000],
+                       note="keyword match (EN/ES) only - a person or agent must read each review and record a "
+                            "verified count", **base)
 
 
 def run(db: Session, client: CJClient, *, actor: str = "agent:product_research", max_calls: int = 200,
@@ -186,15 +219,8 @@ def run(db: Session, client: CJClient, *, actor: str = "agent:product_research",
                                                    f"problems (keyword match, verify)", "cj_api")
                 agent.score_product(prod, unit=UnitInputs(price=price, product_cost=cost, shipping_cost=ship),
                                     ship_days_max=days, criteria=crit)
-                ev = SupplierEvidence(
-                    supplier_name=str(p.get("supplierName") or "CJdropshipping"),
-                    months_selling_this_product=months,
-                    product_reviews_count=rv["total"] if rv else None,
-                    latest_review_date=rv["latest"] if rv else None,
-                    reviews_analyzed=rv["analyzed"] if rv else None,
-                    negative_quality_reviews=rv["negative"] if rv else None,
-                    sources=[f"CJ API listV2/variant/freight/productComments pid={pid} ({today})"])
-                record_assessment(db, prod, ev, "agent:supplier_research", today)
+                _record_findings(db, prod, p, pid, rv, today)
+                assess_from_findings(db, prod, "agent:supplier_research", today)
                 rep.saved.append({"product_id": prod.id, "name": prod.name, "category": category, "price": str(price),
                                   "cost": str(cost), "shipping": str(ship), "ship_days": days,
                                   "reviews": rv["total"] if rv else None})

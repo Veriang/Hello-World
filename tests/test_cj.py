@@ -135,8 +135,17 @@ def test_research_saves_candidate_with_partial_supplier_assessment(db):
     a = db.query(SupplierAssessment).one()
     # CJ API has no rating / order history / policies / response rate -> must be researched before launch
     assert a.outcome == "insufficient"
-    assert {"supplier rating", "total order history", "refund policy"} <= set(a.result["missing"])
-    assert a.evidence["negative_quality_reviews"] == 2 and a.evidence["reviews_analyzed"] == 20
+    missing = " | ".join(a.result["missing"])
+    assert all(x in missing for x in ("supplier rating", "total order history", "refund policy"))
+    # every API fact is stored as a sourced finding; the keyword-based negative count is only INFERRED
+    from app.models import SupplierFinding
+    f = {x.item: x for x in db.query(SupplierFinding)}
+    assert f["product_review_count"].status == "verified" and f["product_review_count"].value == "20"
+    assert f["product_review_count"].source_url.startswith("https://developers.cjdropshipping.com/")
+    assert f["product_listed_since"].status == "verified" and f["product_listed_since"].accessed_on
+    assert f["negative_quality_reviews"].status == "inferred" and "Arrived broken" in f["negative_quality_reviews"].excerpt
+    assert a.evidence["negative_quality_reviews"] is None          # inferred never counts
+    assert a.evidence["reviews_analyzed"] == 20
     assert db.query(AuditLog).filter_by(action="research.cj_run").count() == 1
 
 

@@ -27,7 +27,7 @@ NAV = [("/", "Overview"), ("/products", "Research"), ("/suppliers", "Suppliers")
        ("/marketing", "Marketing"), ("/orders", "Orders"), ("/support", "Support"),
        ("/finance", "Finance"), ("/activity", "AI Activity"), ("/approvals", "Approvals"),
        ("/settings", "Settings")]
-NOT_BUILT = {"suppliers": ("Supplier comparison", 2), "store": ("Store (Shopify)", 3),
+NOT_BUILT = {"store": ("Store (Shopify)", 3),
              "marketing": ("Marketing", 4), "orders": ("Orders", 5), "support": ("Customer service", 5)}
 
 
@@ -47,6 +47,12 @@ def render(request: Request, name: str, **ctx):
         ctx["sales"] = db.get(_cx.SalesState, pid_)
         ctx["cx"] = _cx.summary(db, pid_)
         ctx["cx_categories"] = _cx.ALL_CATEGORIES
+        ctx["cx_by_cat"] = _cx.by_category(db, pid_)
+        ctx["flags"] = _cx.open_flags(db, pid_)
+        from app.suppliers import evidence as _ev
+        ctx["ev_items"], ctx["ev_sources"] = _ev.ITEMS, _ev.SOURCE_TYPES
+        ctx["ev_scopes"], ctx["ev_statuses"] = _ev.SCOPES, _ev.STATUSES
+        ctx["findings"] = _sup.findings(db, pid_)
     pending = 0
     if db is not None:
         pending = len(db.scalars(select(Approval.id).where(Approval.status == "pending")).all())
@@ -201,12 +207,12 @@ def activity(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/settings", response_class=HTMLResponse, dependencies=owner)
 def settings_page(request: Request, db: Session = Depends(get_db)):
-    from app.activation import REVIEW_ITEMS, is_active
+    from app.activation import REVIEW_ITEMS, REVIEW_VERSION, is_active
     from app.models import SettingKV
     s = get_settings()
     act = db.get(SettingKV, "system_active")
     return render(request, "settings.html", db=db, integrations=s.integration_status(),
-                  active=is_active(db), review_items=REVIEW_ITEMS, activation=act.value if act else {},
+                  active=is_active(db), review_items=REVIEW_ITEMS, review_version=REVIEW_VERSION, activation=act.value if act else {},
                   error=request.query_params.get("error"),
                   actions=sorted(permissions.ACTIONS.items(), key=lambda kv: (kv[1], kv[0])),
                   cap=ledger.budget_cap_cents(db), ai_limit=s.ai_monthly_limit_cents,
@@ -224,6 +230,19 @@ async def settings_activation(request: Request, db: Session = Depends(get_db)):
     except ValueError as e:
         return RedirectResponse("/settings?error=" + quote(str(e)), status_code=303)
     return RedirectResponse("/settings", status_code=303)
+
+
+@router.get("/suppliers", response_class=HTMLResponse, dependencies=owner)
+def suppliers_page(request: Request, db: Session = Depends(get_db)):
+    from app.models import SupplierAssessment
+    from app.suppliers import calibration
+    rows = db.scalars(select(SupplierAssessment).order_by(SupplierAssessment.id.desc()).limit(200)).all()
+    latest = {}
+    for a in rows:
+        latest.setdefault(a.product_id, a)
+    names = {p.id: p.name for p in db.scalars(select(Product).where(Product.id.in_(list(latest) or [0])))}
+    return render(request, "suppliers.html", db=db, latest=list(latest.values()), names=names,
+                  cal=calibration.report(db))
 
 
 @router.get("/{section}", response_class=HTMLResponse, dependencies=owner)
@@ -295,6 +314,7 @@ def test_op(tid: int, op: str, request: Request, db: Session = Depends(get_db),
 
 # ---------------- Organic validation ----------------
 from app.models import ContentPost, OrganicTest  # noqa: E402
+from app.organic import creative as _cr  # noqa: E402
 from app.organic import service as org  # noqa: E402
 from app.organic.evaluate import COUNTED  # noqa: E402
 
@@ -322,7 +342,9 @@ def organic_page(tid: int, request: Request, db: Session = Depends(get_db), erro
     return render(request, "organic.html", db=db, t=t, p=t.product, posts=posts, tot=org.totals(db, t),
                   rows=rows, original=org.original_posts(db, t), target=target, platforms=org.PLATFORMS,
                   angles=org.ANGLES, media_sources=org.MEDIA_SOURCES, counted=COUNTED, rules=RULES,
-                  checklist=org.PAGE_REVIEW_CHECKLIST, perf=org.creative_performance(db, t), error=error)
+                  checklist=org.PAGE_REVIEW_CHECKLIST, perf=org.creative_performance(db, t),
+                  ready=_cr.readiness(db, t.id), research=_cr.latest_research(db, t.id),
+                  strategy=_cr.latest_strategy(db, t.id), error=error)
 
 
 @router.post("/organic/{tid}/{op}", dependencies=owner)
@@ -335,7 +357,9 @@ async def organic_op(tid: int, op: str, request: Request, db: Session = Depends(
                          license_ref=f.get("license_ref", ""), depicts_product=f.get("depicts_product") == "on",
                          ai_label_applied=f.get("ai_label_applied") == "on", url=f.get("url", ""),
                          footage_accuracy_checked=f.get("footage_accuracy_checked") == "on",
-                         concept=f.get("concept", ""))
+                         concept=f.get("concept", ""), hypothesis_key=f.get("hypothesis_key", ""),
+                         hypothesis=f.get("hypothesis", ""), target_audience=f.get("target_audience", ""),
+                         intended_emotion=f.get("intended_emotion", ""), call_to_action=f.get("call_to_action", ""))
         elif op == "traffic":
             org.resolve_traffic_flag(db, tid, f.get("finding", ""), "owner")
         elif op == "metrics":
@@ -358,12 +382,6 @@ from datetime import date as _date  # noqa: E402
 
 from app.customers import complaints as cx  # noqa: E402
 from app.suppliers import service as sup  # noqa: E402
-from app.suppliers.risk import SupplierEvidence  # noqa: E402
-
-
-def _num(v, cast=float):
-    v = (v or "").strip()
-    return cast(v) if v else None
 
 
 @router.post("/products/{pid}/{op}", dependencies=owner)
@@ -373,25 +391,20 @@ async def product_op(pid: int, op: str, request: Request, db: Session = Depends(
         return RedirectResponse("/products", status_code=303)
     f = await request.form()
     try:
-        if op == "supplier":
-            unavailable = {k: (f.get(f"na_{k}") or "").strip() for k in
-                           ("product_reviews_count", "negative_quality_reviews", "response_rate_pct",
-                            "on_time_fulfillment_pct") if (f.get(f"na_{k}") or "").strip()}
-            ev = SupplierEvidence(
-                supplier_name=f.get("supplier_name", "").strip() or "unknown",
-                rating=_num(f.get("rating")), total_orders=_num(f.get("total_orders"), int),
-                refund_policy=f.get("refund_policy", ""), return_policy=f.get("return_policy", ""),
-                dispute_policy=f.get("dispute_policy", ""),
-                months_selling_this_product=_num(f.get("months_selling_this_product")),
-                product_reviews_count=_num(f.get("product_reviews_count"), int),
-                latest_review_date=_date.fromisoformat(f["latest_review_date"]) if f.get("latest_review_date") else None,
-                reviews_analyzed=_num(f.get("reviews_analyzed"), int),
-                negative_quality_reviews=_num(f.get("negative_quality_reviews"), int),
-                response_rate_pct=_num(f.get("response_rate_pct")),
-                on_time_fulfillment_pct=_num(f.get("on_time_fulfillment_pct")),
-                unavailable=unavailable,
-                sources=[x.strip() for x in (f.get("sources") or "").splitlines() if x.strip()])
-            sup.record_assessment(db, p, ev, "owner")
+        if op == "finding":
+            from app.suppliers.evidence import EvidenceError
+            try:
+                sup.record_finding(db, p, item=f.get("item", ""), value=f.get("value", ""),
+                                   source_url=f.get("source_url", ""), source_type=f.get("source_type", ""),
+                                   accessed_on=_date.fromisoformat(f["accessed_on"]) if f.get("accessed_on") else None,
+                                   excerpt=f.get("excerpt", ""), scope=f.get("scope", ""), status=f.get("status", ""),
+                                   note=f.get("note", ""), supplier_name=f.get("supplier_name", ""), actor="owner")
+            except EvidenceError as e:
+                raise ValueError(str(e)) from None
+        elif op == "assess":
+            sup.assess_from_findings(db, p, "owner")
+        elif op == "flag":
+            cx.resolve_flag(db, int(f.get("flag_id") or 0), f.get("finding", ""), "owner")
         elif op == "supplier-exception":
             a = sup.latest(db, pid)
             if a is None:
@@ -421,7 +434,7 @@ async def product_op(pid: int, op: str, request: Request, db: Session = Depends(
             cx.resume_sales(db, pid, f.get("note", ""), "owner")
         else:
             return RedirectResponse(f"/products/{pid}", status_code=303)
-    except (sup.SupplierRiskError, cx.ComplaintError, permissions.PermissionError_, ValueError, TypeError) as e:
+    except (sup.SupplierRiskError, cx.ComplaintError, _cr.CreativeError, permissions.PermissionError_, ValueError, TypeError) as e:
         db.rollback()
         return render(request, "product.html", db=db, p=p, s=p.scores[0] if p.scores else None, error=str(e))
     return RedirectResponse(f"/products/{pid}", status_code=303)

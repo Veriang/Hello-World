@@ -31,13 +31,24 @@
 {% if t.status in ['yellow','extension_review'] %}
 <form method="post" action="/organic/{{ t.id }}/evaluate"><button class="ghost">Evaluate now</button></form>
 {% endif %}
-{% if t.status == 'yellow' %}
+<h2>Creative research &amp; strategy</h2>
+{% if ready.ready %}<p class="ok">Research brief #{{ ready.research_id }} and strategy #{{ ready.strategy_id }} in place.</p>
+{% else %}<p class="warn">No videos can be logged yet. Missing: {{ ready.missing|join(', ') }}. The content system submits these through the API (competitors, customer language, use cases, positioning → distinct hypotheses).</p>{% endif %}
+{% if research %}<details><summary>Research brief ({{ research.items|length }} sourced observations)</summary><div class="scroll"><table><tr><th>#</th><th>Section</th><th>Kind</th><th>Observation</th><th>Source</th></tr>
+{% for it in research.items %}<tr><td>{{ loop.index0 }}</td><td>{{ it.section.replace('_',' ') }}</td><td>{{ it.kind.replace('_',' ') }}</td><td>{{ it.observation }}{% if it.quote %}<div class="k">“{{ it.quote }}”</div>{% endif %}</td>
+<td>{% if it.source_url %}<a href="{{ it.source_url }}" rel="noopener noreferrer" target="_blank">link</a> {{ it.accessed_on }}{% else %}from #{{ it.derived_from|join(', #') }}{% endif %}</td></tr>{% endfor %}</table></div></details>{% endif %}
+{% if strategy %}<div class="scroll"><table><tr><th>Key</th><th>Angle</th><th>Hypothesis</th><th>Audience</th><th>Emotion</th><th>CTA</th><th>Based on</th></tr>
+{% for h in strategy.hypotheses %}<tr><td>{{ h.key }}</td><td>{{ h.angle.replace('_',' ') }}</td><td>{{ h.hypothesis }}<div class="k">hook idea: {{ h.hook_idea }}</div></td><td>{{ h.audience }}</td><td>{{ h.emotion }}</td><td>{{ h.cta }}</td><td>#{{ h.evidence|join(', #') }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if t.status == 'yellow' and ready.ready %}
 <h2>Log a video</h2>
 <form method="post" action="/organic/{{ t.id }}/post" class="card">
 <label>Hook (first 2 seconds)<input name="hook" required></label>
 <div class="row"><label>Angle<select name="angle">{% for a in angles %}<option>{{ a }}</option>{% endfor %}</select></label>
 <label>Media source<select name="media_source">{% for m in media_sources %}<option>{{ m }}</option>{% endfor %}</select></label></div>
 <label>Licence / permission reference (required)<input name="license_ref" placeholder="e.g. CJ media reseller permission; stock licence #; AI tool commercial terms"></label>
+<div class="row"><label>Tests hypothesis<select name="hypothesis_key">{% for h in strategy.hypotheses %}<option value="{{ h.key }}">{{ h.key }} ({{ h.angle }})</option>{% endfor %}</select></label>
+<label>Target audience<input name="target_audience"></label><label>Intended emotion<input name="intended_emotion"></label><label>Call to action<input name="call_to_action"></label></div>
+<label>Why should this hook work for this audience? (20+ chars)<input name="hypothesis"></label>
 <label>Concept / story (what makes this creative different)<input name="concept"></label>
 <label><input type="checkbox" name="depicts_product" style="width:auto" checked> Shows the product or what it does (must be real supplier footage)</label>
 <label><input type="checkbox" name="footage_accuracy_checked" style="width:auto"> I checked the supplier footage accurately represents the actual product (same item, size, colour, function)</label>
@@ -64,6 +75,8 @@
 <td>{{ m.bot_sessions + m.duplicate_sessions + m.internal_sessions }}</td><td>{{ m.add_to_carts }}</td><td>{{ m.checkouts }}</td><td>{{ m.purchases }}</td></tr>{% else %}<tr><td colspan="9">No metrics yet.</td></tr>{% endfor %}</table></div>
 {% if perf.angles %}<h2>What is working (by angle)</h2><div class="scroll"><table><tr><th>Angle</th><th>Videos</th><th>Genuine visits</th><th>ATC</th><th>Checkouts</th><th>Purchases</th></tr>
 {% for a, v in perf.angles.items() %}<tr><td>{{ a }}</td><td>{{ v.creatives }}</td><td>{{ v.genuine_visits }}</td><td>{{ v.add_to_carts }}</td><td>{{ v.checkouts }}</td><td>{{ v.purchases }}</td></tr>{% endfor %}</table></div>{% endif %}
-<h2>Videos</h2><div class="scroll"><table><tr><th>Code</th><th>Hook</th><th>Angle</th><th>Media</th><th>Platforms</th><th></th></tr>
-{% for x in posts %}<tr><td>{{ x.creative_code }}</td><td>{{ x.hook }}</td><td>{{ x.angle }}</td><td>{{ x.media_source }}{% if x.ai_label_applied %} · AI-labelled{% endif %}</td><td>{{ x.platforms|join(', ') }}</td><td>{% if not x.is_original %}<span class="tag sim">repeat</span>{% endif %}</td></tr>{% endfor %}</table></div>
+<h2>Videos</h2><div class="scroll"><table><tr><th>Code</th><th>Hook</th><th>Angle</th><th>Hypothesis</th><th>Result vs hypothesis</th><th>Media</th><th>Platforms</th><th></th></tr>
+{% for x in posts %}<tr><td>{{ x.creative_code }}</td><td>{{ x.hook }}</td><td>{{ x.angle }}</td>
+<td>{{ x.hypothesis_key }}: {{ x.hypothesis }}<div class="k">{{ x.target_audience }} · {{ x.intended_emotion }} · {{ x.call_to_action }}</div></td>
+<td>{{ x.hypothesis_result or 'not reviewed' }}{% if x.result_note %}<div class="k">{{ x.result_note }}</div>{% endif %}</td><td>{{ x.media_source }}{% if x.ai_label_applied %} · AI-labelled{% endif %}</td><td>{{ x.platforms|join(', ') }}</td><td>{% if not x.is_original %}<span class="tag sim">repeat</span>{% endif %}</td></tr>{% endfor %}</table></div>
 {% endblock %}

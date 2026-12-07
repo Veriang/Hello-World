@@ -22,29 +22,38 @@ Nothing resumes, no supplier is changed and no money is spent automatically.</p>
 <h2>Supplier risk (replaces physical inspection)</h2>
 {% if assessment %}{% set r = assessment.result %}
 <p><span class="tag {{ 'ok' if assessment.outcome=='acceptable' else 'sim' }}">{{ assessment.outcome|upper }}</span>
-{{ assessment.points }} risk points (acceptable ≤ 30, proposed) · {{ assessment.supplier_name }} · by {{ assessment.assessed_by }} {{ assessment.at.strftime('%Y-%m-%d') }}</p>
-{% if r.missing %}<p class="warn">Missing: {{ r.missing|join('; ') }}</p>{% endif %}
-<div class="scroll"><table><tr><th>Factor</th><th>Points</th><th>Evidence</th></tr>
-{% for f in r.factors %}<tr><td>{{ f.factor }}{% if f.red_flag %} <span class="tag sim">red flag</span>{% endif %}</td><td>{{ f.points }}</td><td>{{ f.evidence }}</td></tr>{% endfor %}</table></div>
-<p class="k">Sources: {{ assessment.evidence.sources|join(' · ') }}</p>
+{{ assessment.points }} points = {{ r.risk_points }} risk + {{ r.uncertainty_points }} uncertainty ·
+threshold {{ r.threshold or 30 }} <span class="tag sim">{{ r.threshold_status or 'provisional' }}</span> · {{ assessment.supplier_name }} · {{ assessment.assessed_by }} {{ assessment.at.strftime('%Y-%m-%d') }}</p>
+<p class="k">INSUFFICIENT = required evidence missing or unverified · CONCERNING = evidence shows meaningful risk · ACCEPTABLE = meets minimum standards</p>
+<ul>{% for x in r.reasons or [] %}<li>{{ x }}</li>{% endfor %}</ul>
+<div class="scroll"><table><tr><th>Factor</th><th>Kind</th><th>Points</th><th>Evidence</th></tr>
+{% for f in r.factors %}<tr><td>{{ f.factor }}{% if f.red_flag %} <span class="tag sim">red flag</span>{% endif %}</td><td>{{ f.kind or 'risk' }}</td><td>{{ f.points }}</td><td>{{ f.evidence }}</td></tr>{% endfor %}</table></div>
 {% if assessment.outcome != 'acceptable' %}
 {% if exception %}<p>Owner exception <a href="/approvals">#{{ exception.id }}</a>: <b>{{ exception.status }}</b></p>
 {% else %}<form method="post" action="/products/{{ p.id }}/supplier-exception" class="card"><b>Request an owner exception</b>
 <label>Why is this risk acceptable? (30+ chars)<textarea name="justification" rows="2"></textarea></label><p><button class="ghost">Send to approvals</button></p></form>{% endif %}
 {% endif %}
 {% else %}<p class="warn">No supplier assessment yet. Organic testing is blocked until one is acceptable or you approve an exception.</p>{% endif %}
-<details><summary>Record a supplier assessment</summary>
-<form method="post" action="/products/{{ p.id }}/supplier" class="card">
-<div class="row"><label>Supplier<input name="supplier_name" required></label><label>Rating (0-5)<input name="rating" inputmode="decimal"></label>
-<label>Total orders<input name="total_orders" inputmode="numeric"></label><label>Months selling this product<input name="months_selling_this_product" inputmode="decimal"></label></div>
-<label>Refund policy<input name="refund_policy"></label><label>Return policy<input name="return_policy"></label><label>Dispute policy<input name="dispute_policy"></label>
-<div class="row"><label>Product reviews (count)<input name="product_reviews_count" inputmode="numeric"></label><label>Latest review<input type="date" name="latest_review_date"></label>
-<label>Reviews analysed<input name="reviews_analyzed" inputmode="numeric"></label><label>…mentioning damage/defects/poor materials/not as described<input name="negative_quality_reviews" inputmode="numeric"></label></div>
-<div class="row"><label>Response rate %<input name="response_rate_pct" inputmode="decimal"></label><label>On-time fulfillment %<input name="on_time_fulfillment_pct" inputmode="decimal"></label></div>
-<p class="k">If an item is genuinely unavailable, say why (small penalty instead of a block):</p>
-<div class="row">{% for k in ['product_reviews_count','negative_quality_reviews','response_rate_pct','on_time_fulfillment_pct'] %}<label>{{ k.replace('_',' ') }} unavailable because<input name="na_{{ k }}"></label>{% endfor %}</div>
-<label>Sources (one per line: URLs, screenshots, API)<textarea name="sources" rows="2" required></textarea></label>
-<p><button>Score supplier</button></p></form></details>
+<h3>Evidence findings (every finding keeps its source)</h3>
+<div class="scroll"><table><tr><th>Item</th><th>Value</th><th>Status</th><th>Scope</th><th>Source</th><th>Accessed</th><th>Exact evidence</th><th>Counts?</th></tr>
+{% for f in findings|reverse %}{% set spec = ev_items[f.item] %}<tr><td>{{ spec.label }}</td><td>{{ f.value }}</td><td>{{ f.status }}</td><td>{{ f.scope }}</td>
+<td>{% if f.source_url %}<a href="{{ f.source_url }}" rel="noopener noreferrer" target="_blank">{{ f.source_type }}</a>{% else %}{{ f.source_type }}{% endif %}</td>
+<td>{{ f.accessed_on or '' }}</td><td>{{ f.excerpt[:200] }}{% if f.note %}<div class="k">{{ f.note }}</div>{% endif %}</td>
+<td>{{ 'yes' if f.status=='verified' and f.scope in spec.scopes else 'no' }}</td></tr>{% else %}<tr><td colspan="8">No findings yet.</td></tr>{% endfor %}</table></div>
+<p class="k">Only verified findings with the right scope count. A general CJ policy is never treated as this supplier's policy. Numbers must appear in the quoted evidence. AI summaries are not sources.</p>
+<form method="post" action="/products/{{ p.id }}/assess"><button class="ghost">Re-assess from findings</button></form>
+<details><summary>Add a finding</summary>
+<form method="post" action="/products/{{ p.id }}/finding" class="card">
+<div class="row"><label>Item<select name="item">{% for k, it in ev_items.items() %}<option value="{{ k }}">{{ it.label }}{{ ' (required)' if it.required }}</option>{% endfor %}</select></label>
+<label>Value<input name="value"></label><label>Supplier<input name="supplier_name"></label></div>
+<div class="row"><label>Status<select name="status">{% for x in ev_statuses %}<option>{{ x }}</option>{% endfor %}</select></label>
+<label>Scope<select name="scope">{% for x in ev_scopes %}<option>{{ x }}</option>{% endfor %}</select></label>
+<label>Source type<select name="source_type">{% for x in ev_sources %}<option>{{ x }}</option>{% endfor %}</select></label>
+<label>Accessed on<input type="date" name="accessed_on"></label></div>
+<label>Source URL<input name="source_url"></label>
+<label>Exact evidence found (quote)<textarea name="excerpt" rows="2"></textarea></label>
+<label>Note (required for inferred / unavailable: what it is based on, or where you searched)<input name="note"></label>
+<p><button>Save finding</button></p></form></details>
 {% if s %}
 <h2>Organic validation (required before any paid test)</h2>
 {% if launch_blocker %}<p class="warn">Blocked: {{ launch_blocker }}</p>{% endif %}
@@ -62,7 +71,12 @@ Nothing resumes, no supplier is changed and no money is spent automatically.</p>
 {% endif %}
 <h2>Customer risk</h2>
 <div class="grid">{% for k, v in cx.items() %}<div class="card"><div class="k">{{ k.replace('_',' ') }}</div><div class="v">{{ v }}</div></div>{% endfor %}</div>
-<p class="k">2 quality complaints within the first 10 delivered orders, or any safety complaint, pauses new sales automatically. Only you can resume.</p>
+<div class="scroll"><table><tr>{% for k in cx_by_cat %}<th>{{ k.replace('_',' ') }}</th>{% endfor %}</tr><tr>{% for k, v in cx_by_cat.items() %}<td>{{ v }}</td>{% endfor %}</tr></table></div>
+<p class="k">Automatic PAUSE (never termination): any safety complaint · 2 quality complaints from different orders within any 20 consecutive delivered orders · 3 quality complaints within any 30. Windows slide over all orders. Only you can resume.</p>
+{% for fl in flags %}<div class="card"><b class="{{ 'warn' if not fl.resolved_at }}">Investigation: {{ fl.metric.replace('_',' ') }}</b> opened {{ fl.opened_at.strftime('%Y-%m-%d') }} ·
+{{ fl.detail.recent }} in latest {{ fl.detail.recent_orders }} orders (earlier {{ fl.detail.baseline }} in {{ fl.detail.baseline_orders }})
+{% if fl.resolved_at %}<div class="k">Resolved: {{ fl.finding }}</div>{% else %}
+<form method="post" action="/products/{{ p.id }}/flag"><input type="hidden" name="flag_id" value="{{ fl.id }}"><label>What did you find? (20+ chars)<input name="finding"></label><button class="ghost">Resolve</button></form>{% endif %}</div>{% endfor %}
 {% if sales and sales.paused %}<form method="post" action="/products/{{ p.id }}/resume" class="card"><b>Resume sales (your decision)</b>
 <label>What changed / why is it safe? (20+ chars)<textarea name="note" rows="2"></textarea></label><p><button class="red">Resume new sales</button></p></form>{% endif %}
 <details><summary>Record an order, complaint, refund or chargeback</summary>

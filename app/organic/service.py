@@ -11,7 +11,7 @@ from app.permissions import Gate
 from app.testing.rules import RULES, RULES_VERSION
 
 PLATFORMS = ("tiktok", "instagram", "youtube")
-ANGLES = ("problem", "demo", "before_after", "story", "comparison", "how_to", "objection", "other")
+from app.organic.creative import ANGLES, CreativeError, check_post  # noqa: E402
 MEDIA_SOURCES = ("supplier_footage", "licensed_stock", "ai_generated", "mixed")
 OPEN = ("yellow", "extension_review")
 PAGE_REVIEW_CHECKLIST = (
@@ -77,7 +77,9 @@ def _posts(db: Session, t: OrganicTest) -> list[ContentPost]:
 
 def add_post(db: Session, test_id: int, *, hook: str, angle: str, platforms: list[str], media_source: str,
              license_ref: str, depicts_product: bool = True, ai_label_applied: bool = False, url: str = "",
-             footage_accuracy_checked: bool = False, concept: str = "", actor: str = "owner") -> ContentPost:
+             footage_accuracy_checked: bool = False, concept: str = "", hypothesis_key: str = "",
+             hypothesis: str = "", target_audience: str = "", intended_emotion: str = "", call_to_action: str = "",
+             actor: str = "owner") -> ContentPost:
     t = db.get(OrganicTest, test_id)
     if t is None or t.status != "yellow":
         raise OrganicError("organic test is not in a posting period")
@@ -100,11 +102,20 @@ def add_post(db: Session, test_id: int, *, hook: str, angle: str, platforms: lis
                            "confirm it was checked against the product listing, variants and reviews")
     if media_source in ("ai_generated", "mixed") and not ai_label_applied:
         raise OrganicError("AI-generated content must carry the platform's AI-generated label")
+    try:
+        check_post(db, t, hook=hook, angle=angle, hypothesis_key=hypothesis_key, hypothesis=hypothesis,
+                   target_audience=target_audience, intended_emotion=intended_emotion,
+                   call_to_action=call_to_action)
+    except CreativeError as e:
+        raise OrganicError(str(e)) from None
     dup = any(_norm(p.hook) == _norm(hook) and p.angle == angle for p in _posts(db, t))
     post = ContentPost(organic_test_id=t.id, hook=hook.strip(), angle=angle, platforms=platforms, url=url,
                        is_original=not dup, media_source=media_source, license_ref=license_ref.strip(),
                        depicts_product=depicts_product, ai_label_applied=ai_label_applied, produced_by=actor,
-                       footage_accuracy_checked=footage_accuracy_checked, concept=concept.strip())
+                       footage_accuracy_checked=footage_accuracy_checked, concept=concept.strip(),
+                       hypothesis_key=hypothesis_key, hypothesis=hypothesis.strip(),
+                       target_audience=target_audience.strip(), intended_emotion=intended_emotion.strip(),
+                       call_to_action=call_to_action.strip())
     db.add(post)
     db.flush()
     post.creative_code = f"o{t.id}-c{post.id}"
@@ -311,6 +322,9 @@ def creative_performance(db: Session, t: OrganicTest) -> dict:
     for pid, d in per_post.items():
         p = posts[pid]
         creatives.append({"creative_code": p.creative_code, "hook": p.hook, "angle": p.angle, "concept": p.concept,
+                          "hypothesis_key": p.hypothesis_key, "hypothesis": p.hypothesis,
+                          "target_audience": p.target_audience, "intended_emotion": p.intended_emotion,
+                          "hypothesis_result": p.hypothesis_result,
                           "media_source": p.media_source, **d})
         a = angles.setdefault(p.angle, {"creatives": 0, "genuine_visits": 0, "add_to_carts": 0,
                                         "checkouts": 0, "purchases": 0})

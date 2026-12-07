@@ -6,14 +6,18 @@ from app import audit
 from app.models import SettingKV
 
 KEY = "system_active"
+# Bump whenever the reviewed rules change: an activation for an older version no longer counts,
+# so the owner must review again (the system switches itself OFF, never on).
+REVIEW_VERSION = "2026-12-07b"
 
 REVIEW_ITEMS = (
-    "supplier approval rules",
-    "complaint pause rules",
-    "traffic-quality rules",
-    "PARKED decision logic",
-    "content-generation budget controls",
-    "content API access (can / cannot)",
+    "supplier scoring and evidence rules",
+    "ongoing quality monitoring",
+    "supplier research and source verification",
+    "initial creative research and hypothesis generation",
+    "content access permissions",
+    "spending and approval restrictions",
+    "traffic-quality and PARKED rules",
 )
 
 
@@ -23,7 +27,7 @@ class NotActive(Exception):
 
 def is_active(db: Session) -> bool:
     row = db.get(SettingKV, KEY)
-    return bool(row and row.value.get("active"))
+    return bool(row and row.value.get("active") and row.value.get("version") == REVIEW_VERSION)
 
 
 def require_active(db: Session) -> None:
@@ -37,11 +41,11 @@ def set_active(db: Session, active: bool, reviewed: list[str], note: str = "") -
         if missing:
             raise ValueError("review these before activating: " + ", ".join(missing))
     row = db.get(SettingKV, KEY)
-    val = {"active": active, "reviewed": reviewed, "note": note}
+    val = {"active": active, "reviewed": reviewed, "note": note, "version": REVIEW_VERSION}
     if row:
         row.value = val
     else:
         db.add(SettingKV(key=KEY, value=val))
     audit.record(db, "owner", "system.activated" if active else "system.deactivated", "recorded",
-                 reviewed=reviewed, note=note)
+                 reviewed=reviewed, note=note, version=REVIEW_VERSION)
     db.commit()

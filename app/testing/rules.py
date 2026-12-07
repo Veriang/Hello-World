@@ -9,7 +9,7 @@ from decimal import Decimal
 from types import MappingProxyType
 
 D = Decimal
-RULES_VERSION = "owner-2026-12-06"
+RULES_VERSION = "owner-2026-12-07"
 
 
 @dataclass(frozen=True)
@@ -47,9 +47,17 @@ class Rules:
     max_active_organic_products: int = 1          # CONFIRMED - one product until pipeline is proven
     # No physical inspection (owner decision): a supplier risk assessment must be "acceptable",
     # or the owner approves an exception (CONFIRMED 2026-12-07). Score thresholds: app/suppliers/risk.py
-    # 6. Complaint early warning (CONFIRMED 2026-12-07)
-    complaint_window_delivered_orders: int = 10
-    complaint_pause_quality_count: int = 2
+    # 6. Ongoing quality monitoring (CONFIRMED 2026-12-07) - automatic PAUSE, never termination.
+    #    Rolling windows over ALL delivered orders: the window never resets after the first orders.
+    quality_window_short_orders: int = 20         # 2 quality complaints from different orders in any 20
+    quality_window_short_min_orders: int = 2
+    quality_window_long_orders: int = 30          # 3 quality complaints in any 30
+    quality_window_long_min_complaints: int = 3
+    #    "Significant increase" in refunds / chargebacks / not-as-described -> flag for investigation
+    trend_recent_orders: int = 20                 # PROPOSED: latest 20 delivered orders ...
+    trend_min_events: int = 2                     # PROPOSED: ... with at least 2 events ...
+    trend_multiplier: float = 2.0                 # PROPOSED: ... at >= 2x the earlier rate
+    trend_min_baseline_orders: int = 20           # PROPOSED: below this, any 2 events in the recent window flag
     # 7. Content generation budget (CONFIRMED 2026-12-07): max, not permission; every purchase approved
     content_budget_cap_cents: int = 10_000
     min_extension_reason_chars: int = 30
@@ -64,7 +72,8 @@ RULES = Rules()
 # Which owner rules are Claude's proposals still awaiting confirmation (shown in the dashboard)
 UNCONFIRMED = MappingProxyType({
     "max_ship_days": "Defines 'acceptable shipping times'",
-    "supplier_risk_acceptable_max": "Supplier risk points above 30 = concerning (see app/suppliers/risk.py)",
+    "supplier_risk_acceptable_max": "PROVISIONAL, unvalidated: >30 supplier risk points = concerning; weights are estimates",
+    "trend_multiplier": "'Significant increase' = latest 20 delivered orders have >= 2 events at >= 2x the earlier rate",
     "min_evidence_confidence_to_test": "Share of judgement criteria backed by real evidence before any test",
     "max_refund_rate_to_scale": "Defines 'acceptable refund rate'",
     "max_complaint_rate_to_scale": "Defines 'acceptable complaint rate'",
@@ -73,7 +82,7 @@ UNCONFIRMED = MappingProxyType({
 
 
 QUALITY_COMPLAINTS = ("damage", "defect", "not_as_described", "poor_materials", "appearance_mismatch",
-                      "function_mismatch")
+                      "function_mismatch", "other_quality")   # tracked separately; not_as_described = misleading description
 SAFETY_COMPLAINTS = ("safety",)
 OTHER_COMPLAINTS = ("shipping_delay", "wrong_item", "other")
 

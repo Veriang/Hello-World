@@ -7,6 +7,7 @@ from app.models import Approval, Notification, Product, ProductScore
 from app.organic import service as org
 from app.organic.evaluate import Totals, decide, diagnose, verified_organic_purchases
 from app.permissions import decide as owner_decide
+from tests.conftest import hyp, ready_creative
 
 END = datetime(2027, 1, 15, tzinfo=UTC)
 AFTER = END + timedelta(days=1)
@@ -139,6 +140,12 @@ def _product(db, name="Organizer", knockouts=(), evidence=REQ, supplier=True):
     return p
 
 
+def _start(db, p, **kw):
+    t = org.start(db, p, **kw)
+    ready_creative(db, t.id)
+    return t
+
+
 POST = dict(media_source="supplier_footage", license_ref="CJ product media, reseller use permitted",
             footage_accuracy_checked=True)
 
@@ -155,32 +162,32 @@ def test_only_one_active_product(db):
 
 
 def test_content_provenance_rules(db):
-    t = org.start(db, _product(db))
+    t = _start(db, _product(db))
     with pytest.raises(org.OrganicError, match="licence"):
-        org.add_post(db, t.id, hook="Fix your sink", angle="problem", platforms=["tiktok"],
+        org.add_post(db, t.id, hook="Fix your sink", **hyp("pipes"), platforms=["tiktok"],
                      media_source="licensed_stock", license_ref="")
     with pytest.raises(org.OrganicError, match="may not depict the product"):
-        org.add_post(db, t.id, hook="Fix your sink", angle="demo", platforms=["tiktok"],
+        org.add_post(db, t.id, hook="Fix your sink", **hyp("demo"), platforms=["tiktok"],
                      media_source="ai_generated", license_ref="AI tool, commercial terms", ai_label_applied=True)
     with pytest.raises(org.OrganicError, match="label"):
-        org.add_post(db, t.id, hook="Fix your sink", angle="story", platforms=["tiktok"], depicts_product=False,
+        org.add_post(db, t.id, hook="Fix your sink", **hyp("frustration"), platforms=["tiktok"], depicts_product=False,
                      media_source="ai_generated", license_ref="AI tool, commercial terms")
-    p = org.add_post(db, t.id, hook="Fix your sink", angle="story", platforms=["tiktok"], depicts_product=False,
+    p = org.add_post(db, t.id, hook="Fix your sink", **hyp("frustration"), platforms=["tiktok"], depicts_product=False,
                      media_source="ai_generated", license_ref="AI tool, commercial terms", ai_label_applied=True)
     assert p.creative_code == f"o{t.id}-c{p.id}"
 
 
 def test_repeated_hook_is_not_original(db):
-    t = org.start(db, _product(db))
-    org.add_post(db, t.id, hook="Your sink cabinet is a disaster", angle="problem", platforms=["tiktok"], **POST)
-    org.add_post(db, t.id, hook="your sink  cabinet is a DISASTER", angle="problem", platforms=["instagram"], **POST)
-    org.add_post(db, t.id, hook="Your sink cabinet is a disaster", angle="before_after", platforms=["youtube"], **POST)
+    t = _start(db, _product(db))
+    org.add_post(db, t.id, hook="Your sink cabinet is a disaster", **hyp("pipes"), platforms=["tiktok"], **POST)
+    org.add_post(db, t.id, hook="your sink  cabinet is a DISASTER", **hyp("pipes"), platforms=["instagram"], **POST)
+    org.add_post(db, t.id, hook="Your sink cabinet is a disaster", **hyp("objection"), platforms=["youtube"], **POST)
     assert org.original_posts(db, t) == 2
 
 
 def test_tracking_url_per_creative(db):
-    t = org.start(db, _product(db))
-    p = org.add_post(db, t.id, hook="Fix your sink", angle="demo", platforms=["tiktok"], **POST)
+    t = _start(db, _product(db))
+    p = org.add_post(db, t.id, hook="Fix your sink", **hyp("demo"), platforms=["tiktok"], **POST)
     u = org.tracking_url("https://shop.example/products/x", "tiktok", t, p)
     assert "utm_source=tiktok" in u and "utm_medium=organic" in u and f"utm_content={p.creative_code}" in u
     assert "utm_content=bio" in org.tracking_url("https://shop.example/products/x?v=1", "instagram", t)
@@ -189,8 +196,8 @@ def test_tracking_url_per_creative(db):
 
 
 def test_metrics_per_creative_and_platform(db):
-    t = org.start(db, _product(db))
-    p = org.add_post(db, t.id, hook="Fix your sink", angle="demo", platforms=["tiktok", "instagram"], **POST)
+    t = _start(db, _product(db))
+    p = org.add_post(db, t.id, hook="Fix your sink", **hyp("demo"), platforms=["tiktok", "instagram"], **POST)
     org.record_metrics(db, t.id, "tiktok", {"views": 1000, "link_clicks": 50, "raw_sessions": 45, "bot_sessions": 5},
                        "Shopify UTM", post_id=p.id)
     org.record_metrics(db, t.id, "instagram", {"views": 500, "raw_sessions": 10}, "Shopify UTM", post_id=p.id)
@@ -205,9 +212,9 @@ def test_metrics_per_creative_and_platform(db):
 
 def test_extension_needs_owner_approval_then_red_needs_owner_confirmation(db):
     p = _product(db)
-    t = org.start(db, p)
+    t = _start(db, p)
     for i in range(42):
-        org.add_post(db, t.id, hook=f"Hook number {i}", angle="demo", platforms=["tiktok"], **POST)
+        org.add_post(db, t.id, hook=f"Hook number {i}", **hyp("demo"), platforms=["tiktok"], **POST)
     org.record_metrics(db, t.id, "tiktok", {"views": 9000, "link_clicks": 120, "raw_sessions": 100}, "Shopify")
     org.evaluate(db, t.id, now=datetime.now(UTC) + timedelta(days=15))
     assert t.status == "extension_review"
@@ -230,7 +237,7 @@ def test_extension_needs_owner_approval_then_red_needs_owner_confirmation(db):
 
 def test_declined_extension_parks_with_history_kept(db):
     p = _product(db)
-    t = org.start(db, p)
+    t = _start(db, p)
     org.record_metrics(db, t.id, "tiktok", {"views": 900, "raw_sessions": 50}, "Shopify")
     org.evaluate(db, t.id, now=datetime.now(UTC) + timedelta(days=15))
     owner_decide(db, t.extension_approval_id, False)
@@ -243,7 +250,7 @@ def test_declined_extension_parks_with_history_kept(db):
 
 def test_green_does_not_request_or_spend_anything(db):
     p = _product(db)
-    t = org.start(db, p)
+    t = _start(db, p)
     org.record_metrics(db, t.id, "tiktok", {"raw_sessions": 80, "checkouts": 1, "purchases": 1}, "Shopify")
     org.evaluate(db, t.id)
     assert t.status == "green" and p.status == "shortlisted"
@@ -256,17 +263,17 @@ def test_supplier_assessment_required_because_products_are_never_inspected(db):
 
 
 def test_supplier_footage_must_be_checked_for_accuracy(db):
-    t = org.start(db, _product(db))
+    t = _start(db, _product(db))
     with pytest.raises(org.OrganicError, match="accurately represents"):
-        org.add_post(db, t.id, hook="Fix your sink", angle="demo", platforms=["tiktok"],
+        org.add_post(db, t.id, hook="Fix your sink", **hyp("demo"), platforms=["tiktok"],
                      media_source="supplier_footage", license_ref="CJ media")
-    p = org.add_post(db, t.id, hook="Fix your sink", angle="demo", platforms=["tiktok"], concept="tiny-apartment story",
+    p = org.add_post(db, t.id, hook="Fix your sink", **hyp("demo"), platforms=["tiktok"], concept="tiny-apartment story",
                      **POST)
     assert p.footage_accuracy_checked and p.concept == "tiny-apartment story"
 
 
 def test_traffic_over_30_percent_flags_and_notifies_but_resolves(db):
-    t = org.start(db, _product(db))
+    t = _start(db, _product(db))
     org.record_metrics(db, t.id, "tiktok", {"raw_sessions": 100, "bot_sessions": 40}, "Shopify")
     db.refresh(t)
     assert t.traffic_flag_open

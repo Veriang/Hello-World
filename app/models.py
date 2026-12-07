@@ -1,7 +1,7 @@
 """Persistent records. Money is always stored as integer USD cents."""
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
-from sqlalchemy import Float, JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -212,7 +212,40 @@ class ContentPost(Base):
     produced_by: Mapped[str] = mapped_column(String(64), default="")
     footage_accuracy_checked: Mapped[bool] = mapped_column(Boolean, default=False)
     concept: Mapped[str] = mapped_column(Text, default="")   # story / problem / use case / emotional angle
+    # creative hypothesis (owner 2026-12-07): every video tests a stated hypothesis from the strategy
+    hypothesis_key: Mapped[str] = mapped_column(String(48), default="")
+    hypothesis: Mapped[str] = mapped_column(Text, default="")
+    target_audience: Mapped[str] = mapped_column(Text, default="")
+    intended_emotion: Mapped[str] = mapped_column(String(64), default="")
+    call_to_action: Mapped[str] = mapped_column(Text, default="")
+    hypothesis_result: Mapped[str] = mapped_column(String(16), default="")   # supported|not_supported|inconclusive
+    result_note: Mapped[str] = mapped_column(Text, default="")
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     test: Mapped[OrganicTest] = relationship(back_populates="posts")
+
+
+class CreativeResearch(Base):
+    """Research brief done BEFORE the first video (competitors, customer language, use cases, positioning)."""
+    __tablename__ = "creative_research"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organic_test_id: Mapped[int] = mapped_column(
+        ForeignKey("organic_tests.id", name="fk_creative_research_organic_test_id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    submitted_by: Mapped[str] = mapped_column(String(64))
+    items: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class CreativeStrategy(Base):
+    """Distinct content angles, each a hypothesis grounded in research items."""
+    __tablename__ = "creative_strategies"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organic_test_id: Mapped[int] = mapped_column(
+        ForeignKey("organic_tests.id", name="fk_creative_strategies_organic_test_id"), index=True)
+    research_id: Mapped[int] = mapped_column(
+        ForeignKey("creative_research.id", name="fk_creative_strategies_research_id"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    submitted_by: Mapped[str] = mapped_column(String(64))
+    hypotheses: Mapped[list] = mapped_column(JSON, default=list)
 
 
 class OrganicMetric(Base):
@@ -252,6 +285,40 @@ class SupplierAssessment(Base):
     points: Mapped[int] = mapped_column(Integer)
     result: Mapped[dict] = mapped_column(JSON, default=dict)
     exception_approval_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class SupplierFinding(Base):
+    """One piece of supplier evidence with its provenance. Assessments are built only from these."""
+    __tablename__ = "supplier_findings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", name="fk_supplier_findings_product_id"),
+                                            index=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    recorded_by: Mapped[str] = mapped_column(String(64))
+    supplier_name: Mapped[str] = mapped_column(String(200), default="")
+    item: Mapped[str] = mapped_column(String(48))            # evidence item, see app/suppliers/evidence.py
+    value: Mapped[str] = mapped_column(Text, default="")
+    source_url: Mapped[str] = mapped_column(Text, default="")
+    source_type: Mapped[str] = mapped_column(String(32))
+    accessed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    excerpt: Mapped[str] = mapped_column(Text, default="")   # the exact evidence found
+    scope: Mapped[str] = mapped_column(String(24))           # product|supplier|platform_general
+    status: Mapped[str] = mapped_column(String(16))          # verified|inferred|unavailable
+    note: Mapped[str] = mapped_column(Text, default="")
+
+
+class InvestigationFlag(Base):
+    """A trend that needs a human look (not a pause). Resolved by the owner with a finding."""
+    __tablename__ = "investigation_flags"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", name="fk_investigation_flags_product_id"),
+                                            index=True)
+    metric: Mapped[str] = mapped_column(String(32))          # refunds|chargebacks|not_as_described
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    events_at_open: Mapped[int] = mapped_column(Integer, default=0)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finding: Mapped[str] = mapped_column(Text, default="")
 
 
 class Order(Base):
@@ -308,8 +375,7 @@ class SalesState(Base):
     resumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     resume_note: Mapped[str] = mapped_column(Text, default="")
     # Complaints the owner already reviewed when resuming; only NEW ones can trigger another pause
-    ack_quality_orders: Mapped[int] = mapped_column(Integer, default=0)
-    ack_safety: Mapped[int] = mapped_column(Integer, default=0)
+    ack_complaint_id: Mapped[int] = mapped_column(Integer, default=0)   # complaints <= this id were reviewed
 
 
 class Notification(Base):

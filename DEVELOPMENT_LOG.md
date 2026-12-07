@@ -1,5 +1,33 @@
 # Development log
 
+## 2026-12-07 (b) — Sourced supplier evidence, rolling quality monitoring, creative research ✅
+- Supplier evidence is now a findings store, with these rules:
+  - each finding has URL, access date, exact quote, scope and verified/inferred/unavailable status;
+  - AI summaries are refused;
+  - a general CJ policy never satisfies a supplier policy;
+  - verified numbers must appear in the quote;
+  - inferred findings never count.
+- Assessments are built only from findings.
+- Scoring splits risk from uncertainty. Short history is weighted lower (5 points instead of 10, fewer than
+  100 orders 10 instead of 15). The 30-point threshold is labelled provisional and unvalidated everywhere.
+- Calibration report (Suppliers page): compares scores with real outcomes and can only suggest tightening.
+  Thresholds are code constants.
+- Quality monitoring:
+  - safety → pause;
+  - 2 different orders with quality complaints in any rolling 20 → pause;
+  - 3 complaints in any rolling 30 → pause;
+  - windows never reset;
+  - a refunds/chargebacks/not-as-described increase opens an investigation flag (no pause);
+  - categories tracked separately, including other_quality.
+- Creative research brief (4 sections, sourced) and a strategy of at least 4 grounded hypotheses are required
+  before the first video. Every video names its hypothesis, audience, emotion and CTA. Hooks too close to a
+  competitor hook are refused. Results are reviewed against the hypothesis (only "inconclusive" below 30 visits).
+  Cross-product learning report.
+- Activation is versioned: a rules change switches the system off until it is reviewed again. Seven review items.
+- CJ research now records sourced findings (keyword-based negative count = inferred).
+- Migration 0006 (tested up/down). 208 tests passing.
+- The system remains OFF.
+
 ## 2026-12-07 — Supplier risk, complaint pauses, traffic warning, content budget, CJ (read-only), activation ✅
 - Supplier risk score (required vs where-available evidence, points, red flags) blocks organic launch unless
   ACCEPTABLE or an owner-approved exception. Replaces the earlier "supplier evidence" check.

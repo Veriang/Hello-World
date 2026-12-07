@@ -3,7 +3,7 @@
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 <h2>System activation</h2>
 <p>Status: <b class="{{ 'ok' if active else 'warn' }}">{{ 'ACTIVE' if active else 'NOT ACTIVE' }}</b>. While inactive, the content API (HTTP 423) and automated CJ research refuse to run. Money and approval rules apply either way.
-Read <code>docs/ACTIVATION_REVIEW.md</code> first.</p>
+Read <code>docs/ACTIVATION_REVIEW.md</code> (review version {{ review_version }}) first. If the rules change, the review version changes and the system switches itself off until you review again.</p>
 <form method="post" action="/settings/activation" class="card">
 {% for i in review_items %}<label><input type="checkbox" name="reviewed" value="{{ i }}" style="width:auto" {{ 'checked' if i in (activation.reviewed or []) }}> I reviewed: {{ i }}</label>{% endfor %}
 <label>Note<input name="note" value="{{ activation.note or '' }}"></label>
