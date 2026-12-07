@@ -17,6 +17,9 @@ def api(client, monkeypatch, db):
     ev = {k: {"score": 7, "evidence": "supplier data", "source": "manual"} for k in ("supplier_reliability", "refund_risk")}
     db.add(ProductScore(product_id=p.id, scoring_version="v1", total=70, confidence=0.3, breakdown=ev, knockouts=[], inputs={}))
     db.commit()
+    from tests.conftest import activate, approve_supplier
+    approve_supplier(db, p)
+    activate(db)
     from app.organic import service as org
     t = org.start(db, p)
     client.headers["Authorization"] = f"Bearer {TOKEN}"
@@ -25,7 +28,7 @@ def api(client, monkeypatch, db):
 
 GOOD = {"hook": "Your shower glass, 15 seconds", "angle": "demo", "platforms": ["tiktok", "youtube"],
         "media_source": "supplier_footage", "license_ref": "CJ supplier media permission #123",
-        "product_url": "https://shop.example/products/squeegee"}
+        "product_url": "https://shop.example/products/squeegee", "footage_accuracy_checked": True}
 
 
 def test_rejects_missing_or_wrong_token(client, db, monkeypatch):
@@ -68,3 +71,36 @@ def test_metrics_and_scope_limits(api):
     # The content token gives no owner powers
     assert c.get("/api/finance/summary").status_code == 401
     assert c.post("/api/approvals/1/decide", json={"approve": True}).status_code == 401
+
+
+def test_locked_until_owner_activates(api, db):
+    c, t = api
+    from app.activation import set_active
+    set_active(db, False, [])
+    assert c.get("/api/content/active").status_code == 423
+
+
+def test_performance_ranks_by_purchases_not_views(api):
+    c, t = api
+    a = c.post(f"/api/content/organic/{t.id}/posts", json=GOOD).json()
+    b = c.post(f"/api/content/organic/{t.id}/posts", json=dict(GOOD, hook="Nobody cleans glass like this",
+                                                                angle="story", concept="hotel-maid story")).json()
+    c.post(f"/api/content/organic/{t.id}/metrics", json={"platform": "tiktok", "post_id": a["post_id"],
+           "values": {"views": 90000, "link_clicks": 200, "raw_sessions": 150}, "source_note": "Shopify"})
+    c.post(f"/api/content/organic/{t.id}/metrics", json={"platform": "tiktok", "post_id": b["post_id"],
+           "values": {"views": 3000, "link_clicks": 40, "raw_sessions": 30, "checkouts": 1, "purchases": 1},
+           "source_note": "Shopify"})
+    r = c.get(f"/api/content/organic/{t.id}/performance").json()
+    assert r["creatives"][0]["creative_code"] == b["creative_code"] and r["creatives"][0]["concept"] == "hotel-maid story"
+    assert r["angles"]["story"]["purchases"] == 1
+
+
+def test_usage_reporting_cannot_buy_anything(api, db):
+    c, t = api
+    from app.models import Approval, Notification
+    r = c.post("/api/content/usage", json={"tool": "video-gen", "cost_cents": 300, "videos_generated": 2,
+                                           "organic_test_id": t.id})
+    assert r.status_code == 201, r.text
+    assert db.query(Approval).count() == 0
+    # nothing was approved/purchased, so usage is flagged to the owner
+    assert db.query(Notification).filter_by(level="critical").count() == 1

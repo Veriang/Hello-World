@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app import audit
 from app.models import ContentPost, OrganicMetric, OrganicTest, Product
-from app.organic.evaluate import COUNTED, Totals, decide, extension_end
+from app.organic.evaluate import COUNTED, Totals, decide, extension_end, suspicious_traffic
 from app.permissions import Gate
 from app.testing.rules import RULES, RULES_VERSION
 
@@ -45,11 +45,10 @@ def start(db: Session, product: Product, actor: str = "owner") -> OrganicTest:
         raise OrganicError("score the product first (economics must pass before content is made)")
     if sc.knockouts:
         raise OrganicError("product fails kill rules: " + "; ".join(sc.knockouts))
-    missing = [k for k in RULES.evidence_required_before_organic
-               if (sc.breakdown or {}).get(k, {}).get("source", "none") in ("none", "simulated")]
-    if missing:
-        raise OrganicError("products are never inspected physically, so real evidence is required first for: "
-                           + ", ".join(m.replace("_", " ") for m in missing))
+    from app.suppliers.service import launch_blocker
+    blocker = launch_blocker(db, product.id)
+    if blocker:
+        raise OrganicError(blocker)
     if active_count(db) >= RULES.max_active_organic_products:
         raise OrganicError(f"only {RULES.max_active_organic_products} active organic test(s) allowed "
                            "until the production pipeline is proven")
@@ -78,7 +77,7 @@ def _posts(db: Session, t: OrganicTest) -> list[ContentPost]:
 
 def add_post(db: Session, test_id: int, *, hook: str, angle: str, platforms: list[str], media_source: str,
              license_ref: str, depicts_product: bool = True, ai_label_applied: bool = False, url: str = "",
-             actor: str = "owner") -> ContentPost:
+             footage_accuracy_checked: bool = False, concept: str = "", actor: str = "owner") -> ContentPost:
     t = db.get(OrganicTest, test_id)
     if t is None or t.status != "yellow":
         raise OrganicError("organic test is not in a posting period")
@@ -96,12 +95,16 @@ def add_post(db: Session, test_id: int, *, hook: str, angle: str, platforms: lis
     if media_source == "ai_generated" and depicts_product:
         raise OrganicError("AI-generated footage may not depict the product itself or what it does; product "
                            "demonstrations must use real supplier footage (misleading claims are prohibited)")
+    if depicts_product and media_source in ("supplier_footage", "mixed") and not footage_accuracy_checked:
+        raise OrganicError("supplier footage may only be used when it accurately represents the actual product: "
+                           "confirm it was checked against the product listing, variants and reviews")
     if media_source in ("ai_generated", "mixed") and not ai_label_applied:
         raise OrganicError("AI-generated content must carry the platform's AI-generated label")
     dup = any(_norm(p.hook) == _norm(hook) and p.angle == angle for p in _posts(db, t))
     post = ContentPost(organic_test_id=t.id, hook=hook.strip(), angle=angle, platforms=platforms, url=url,
                        is_original=not dup, media_source=media_source, license_ref=license_ref.strip(),
-                       depicts_product=depicts_product, ai_label_applied=ai_label_applied, produced_by=actor)
+                       depicts_product=depicts_product, ai_label_applied=ai_label_applied, produced_by=actor,
+                       footage_accuracy_checked=footage_accuracy_checked, concept=concept.strip())
     db.add(post)
     db.flush()
     post.creative_code = f"o{t.id}-c{post.id}"
@@ -164,8 +167,39 @@ def record_metrics(db: Session, test_id: int, platform: str, values: dict[str, i
     db.add(m)
     audit.record(db, actor, "organic.metrics", "recorded", organic_test_id=t.id, platform=platform,
                  post_id=post_id, genuine_visits=tot.page_visits, **vals)
+    db.flush()
+    _check_traffic(db, t)
     db.commit()
     return m
+
+
+def _check_traffic(db: Session, t: OrganicTest) -> None:
+    """Over 30% invalid sessions: flag + investigate (warning only, never a rejection)."""
+    tt = totals(db, t)
+    resolved = t.traffic_flag_resolved_share
+    worse = resolved is None or tt.excluded_share >= resolved + 0.05     # investigated level: only re-flag if it rises
+    if suspicious_traffic(tt) and not t.traffic_flag_open and worse:
+        t.traffic_flag_open = True
+        from app.customers.complaints import notify
+        notify(db, "warning", f"Suspicious traffic on organic test #{t.id}",
+               f"{tt.excluded_share:.0%} of sessions were bots/duplicates/internal and are excluded. "
+               "Investigate the source; no RED can be recommended while this is open.", f"/organic/{t.id}")
+        audit.record(db, "agent:analytics", "traffic.flagged", "warning", organic_test_id=t.id,
+                     excluded_share=round(tt.excluded_share, 3))
+
+
+def resolve_traffic_flag(db: Session, test_id: int, finding: str, actor: str) -> OrganicTest:
+    t = db.get(OrganicTest, test_id)
+    if t is None or not t.traffic_flag_open:
+        raise OrganicError("no open traffic investigation")
+    if len(finding.strip()) < 20:
+        raise OrganicError("record what the source was and what was excluded (20+ chars)")
+    t.traffic_flag_open = False
+    t.traffic_flag_note = finding.strip()
+    t.traffic_flag_resolved_share = totals(db, t).excluded_share
+    audit.record(db, actor, "traffic.investigated", "resolved", organic_test_id=t.id, finding=finding)
+    db.commit()
+    return t
 
 
 def totals(db: Session, t: OrganicTest) -> Totals:
@@ -196,11 +230,12 @@ def evaluate(db: Session, test_id: int, now: datetime | None = None, actor: str 
         return t   # waiting on the owner
     now = now or datetime.now(UTC)
     d = decide(totals(db, t), original_posts(db, t), now=now, ends_at=_aware(t.ends_at), extended=t.extended,
-               page_review_passed=t.page_review_passed)
+               page_review_passed=t.page_review_passed, traffic_flag_open=t.traffic_flag_open)
     t.decision_reasons = d.reasons
     if d.diagnosis:
-        t.diagnosis = {"category": d.diagnosis.category, "findings": d.diagnosis.findings,
-                       "funnel": d.diagnosis.funnel}
+        t.diagnosis = {"category": d.diagnosis.category, "primary_issue": d.diagnosis.primary_issue,
+                       "findings": d.diagnosis.findings, "funnel": d.diagnosis.funnel,
+                       "next_step": d.diagnosis.next_step}
     if d.status != "yellow":
         t.status, t.decided_at = d.status, now
         p = db.get(Product, t.product_id)
@@ -253,3 +288,36 @@ def confirm_red(db: Session, test_id: int, confirm: bool, note: str) -> OrganicT
 def is_green(db: Session, product_id: int) -> bool:
     return db.scalar(select(OrganicTest.id).where(OrganicTest.product_id == product_id,
                                                   OrganicTest.status == "green")) is not None
+
+
+def creative_performance(db: Session, t: OrganicTest) -> dict:
+    """Funnel per creative and per angle (genuine traffic only), so the content system learns what
+    brings qualified visitors and buyers - not what gets views."""
+    rows = latest_rows(db, t).values()
+    posts = {p.id: p for p in _posts(db, t)}
+    per_post: dict[int, dict] = {}
+    for m in rows:
+        if m.post_id is None or m.post_id not in posts:
+            continue
+        d = per_post.setdefault(m.post_id, {k: 0 for k in ("views", "link_clicks", "genuine_visits",
+                                                           "add_to_carts", "checkouts", "purchases")})
+        d["views"] += m.views
+        d["link_clicks"] += m.link_clicks
+        d["genuine_visits"] += m.page_visits
+        d["add_to_carts"] += m.add_to_carts
+        d["checkouts"] += m.checkouts
+        d["purchases"] += m.purchases
+    creatives, angles = [], {}
+    for pid, d in per_post.items():
+        p = posts[pid]
+        creatives.append({"creative_code": p.creative_code, "hook": p.hook, "angle": p.angle, "concept": p.concept,
+                          "media_source": p.media_source, **d})
+        a = angles.setdefault(p.angle, {"creatives": 0, "genuine_visits": 0, "add_to_carts": 0,
+                                        "checkouts": 0, "purchases": 0})
+        a["creatives"] += 1
+        for k in ("genuine_visits", "add_to_carts", "checkouts", "purchases"):
+            a[k] += d[k]
+    creatives.sort(key=lambda c: (c["purchases"], c["checkouts"], c["add_to_carts"], c["genuine_visits"]),
+                   reverse=True)
+    return {"ranked_by": "purchases > checkouts > add-to-carts > genuine visits (views never rank)",
+            "creatives": creatives, "angles": angles}

@@ -1,5 +1,26 @@
 # Development log
 
+## 2026-12-07 — Supplier risk, complaint pauses, traffic warning, content budget, CJ (read-only), activation ✅
+- Supplier risk score (required vs where-available evidence, points, red flags) blocks organic launch unless
+  ACCEPTABLE or an owner-approved exception. Replaces the earlier "supplier evidence" check.
+- Complaint early warning: 2 quality-complaint orders in the first 10 delivered → auto-pause and notify;
+  any safety complaint → pause and critical alert; owner-only resume; refunds and chargebacks separate.
+- Traffic above 30% excluded is now a warning (flag, notify, investigate), never a rejection. The open
+  investigation blocks RED. Bug found while documenting: a resolved flag would re-trigger on the next metrics
+  update; fixed so it re-flags only if the share rises 5+ points.
+- PARKED/extension diagnoses name the likely issue (product/creative/traffic/store conversion) and a next step.
+- Content budget: `content.purchase` approvals within a $100 cap (pending requests included); owner marks
+  bought; usage reporting with cost per video and per published creative; alert if usage exceeds purchases.
+- Content API: performance and usage endpoints, footage-accuracy check and concept per video, 423 until activated.
+- CJ API 2.0 client (endpoints verified in the official docs) — read-only allowlist, 1 request/s, 900/day.
+  Research workflow `scripts/cj_research.py`: US warehouse, US→US freight, price grid $34.99–59.99 against the
+  kill rules, reviews; saves candidates with a partial (INSUFFICIENT) supplier assessment. **Not yet run
+  against the real API: no credentials provided.** Tested with a mocked API only.
+- System activation (6 review items) + docs/ACTIVATION_REVIEW.md. Audit log redacts credentials.
+- Dashboard: supplier assessment and exception request, customer-risk panel and resume, alerts on the overview,
+  traffic warning resolution, content budget on Finance, activation in Settings.
+- Migration 0005 (tested up/down). 166 tests passing.
+
 ## 2026-12-06 — Content system API + supplier evidence gate ✅
 - Owner: no physical inspection; owner builds the AI content-production system.
 - `/api/content` for that system: scoped token (hash in env), acts as `agent:content`, same provenance rules,

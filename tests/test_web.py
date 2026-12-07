@@ -106,12 +106,22 @@ def test_organic_flow_through_dashboard(owner_client, db):
                                              "ev_refund_risk": "reviews: 3% damage complaints", "sc_refund_risk": "6"},
                           follow_redirects=False)
     pid = int(r.headers["location"].rsplit("/", 1)[1])
+    # blocked until the supplier is assessed (never inspected physically)
+    assert "no supplier risk assessment" in owner_client.post(f"/products/{pid}/organic").text
+    page = owner_client.post(f"/products/{pid}/supplier", data={
+        "supplier_name": "CJ seller", "rating": "4.8", "total_orders": "2500", "months_selling_this_product": "8",
+        "refund_policy": "Refund if damaged or lost", "return_policy": "Return within 30 days",
+        "dispute_policy": "CJ dispute centre", "product_reviews_count": "80", "latest_review_date": "2026-11-30",
+        "reviews_analyzed": "40", "negative_quality_reviews": "1", "response_rate_pct": "95",
+        "on_time_fulfillment_pct": "97", "sources": "CJ product page (test)"}).text
+    assert "ACCEPTABLE" in page, page[:2000]
     r = owner_client.post(f"/products/{pid}/organic", follow_redirects=False)
     assert r.status_code == 303
     url = r.headers["location"]
     owner_client.post(url + "/post", data={"hook": "Your junk drawer, fixed in 10 seconds", "angle": "before_after",
                                            "media_source": "supplier_footage", "license_ref": "CJ media permission",
-                                           "depicts_product": "on", "platforms": ["tiktok", "instagram", "youtube"]})
+                                           "depicts_product": "on", "footage_accuracy_checked": "on",
+                                           "platforms": ["tiktok", "instagram", "youtube"]})
     page = owner_client.get(url).text
     assert "1/28" in page, page[:3000]
     owner_client.post(url + "/metrics", data={"platform": "tiktok", "views": "1200", "link_clicks": "45",
@@ -120,3 +130,44 @@ def test_organic_flow_through_dashboard(owner_client, db):
     owner_client.post(url + "/evaluate")
     page = owner_client.get(url).text
     assert "GREEN" in page and "3.75%" in page and ">45<" in page
+
+
+def test_activation_panel_requires_all_reviews(owner_client, db):
+    from app.activation import REVIEW_ITEMS, is_active
+    assert "NOT ACTIVE" in owner_client.get("/settings").text
+    assert "System not activated" in owner_client.get("/").text
+    page = owner_client.post("/settings/activation", data={"active": "1", "reviewed": list(REVIEW_ITEMS[:2])}).text
+    assert "review these before activating" in page and not is_active(db)
+    owner_client.post("/settings/activation", data={"active": "1", "reviewed": list(REVIEW_ITEMS), "note": "ok"})
+    assert is_active(db) and "ACTIVE" in owner_client.get("/settings").text
+
+
+def test_complaint_pause_alert_and_owner_resume_via_dashboard(owner_client, db):
+    from app.models import Product
+    p = Product(name="Toiletry bag", category="Travel accessories")
+    db.add(p)
+    db.commit()
+    for i in (1, 2):
+        owner_client.post(f"/products/{p.id}/order", data={"external_id": f"#{i}", "amount": "39.99",
+                                                            "delivered_at": f"2027-01-0{i}"})
+        owner_client.post(f"/products/{p.id}/complaint", data={"category": "damage", "order_external_id": f"#{i}",
+                                                                "description": "torn seam"})
+    page = owner_client.get(f"/products/{p.id}").text
+    assert "NEW SALES PAUSED" in page
+    assert "Quality complaints" in owner_client.get("/").text
+    assert "20+ chars" in owner_client.post(f"/products/{p.id}/resume", data={"note": "fine"}).text
+    owner_client.post(f"/products/{p.id}/resume", data={"note": "Supplier replaced stitching; verified photos"})
+    assert "NEW SALES PAUSED" not in owner_client.get(f"/products/{p.id}").text
+
+
+def test_finance_shows_content_budget_and_owner_marks_purchase(owner_client, db):
+    from app.models import Approval
+    from app.permissions import Gate, decide
+    r = Gate(db).check("agent:content", "content.purchase", {"tool": "video"}, amount_cents=2500,
+                       reason="credits", expected_benefit="videos", downside_risk="waste")
+    decide(db, r.approval_id, True, "ok")
+    page = owner_client.get("/finance").text
+    assert "AI content budget" in page and "Mark bought" in page and "$75.00 left" in page
+    owner_client.post(f"/finance/approval/{r.approval_id}/purchased", data={"note": "receipt 123"})
+    assert db.get(Approval, r.approval_id).status == "executed"
+    assert "Mark bought" not in owner_client.get("/finance").text

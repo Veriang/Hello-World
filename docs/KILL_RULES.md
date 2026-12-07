@@ -25,6 +25,12 @@ fingerprint of its plan; a plan changed after approval cannot be evaluated.
 | Inconclusive → stop and request approval | Reaching the budget without a clear pass ends the test as `inconclusive`; any further spend is a new approval |
 | *(added)* No real money on simulated or unevidenced products | Plan refused if product is simulated, failed knockouts, or evidence confidence < 60% *(proposal — confirm)* |
 
+## Customer-risk early warning (owner 2026-12-07)
+- Two or more orders with quality complaints within the first 10 delivered orders → new sales paused automatically, you're notified.
+- Any safety complaint → immediate pause plus a critical alert.
+- No automatic resume, supplier change or spending. Refunds, chargebacks and complaints are tracked separately.
+- Details: docs/ACTIVATION_REVIEW.md §2.
+
 ## Interpretation I made (please confirm)
 "Stop immediately if CPA exceeds break-even CPA after spending at least 1.5× target CPA
 **without a purchase**": with zero purchases CPA is undefined, so I split it into two rules:

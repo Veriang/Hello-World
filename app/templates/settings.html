@@ -1,5 +1,13 @@
 {% extends "base.html" %}{% block body %}
 <h1>Settings</h1>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<h2>System activation</h2>
+<p>Status: <b class="{{ 'ok' if active else 'warn' }}">{{ 'ACTIVE' if active else 'NOT ACTIVE' }}</b>. While inactive, the content API (HTTP 423) and automated CJ research refuse to run. Money and approval rules apply either way.
+Read <code>docs/ACTIVATION_REVIEW.md</code> first.</p>
+<form method="post" action="/settings/activation" class="card">
+{% for i in review_items %}<label><input type="checkbox" name="reviewed" value="{{ i }}" style="width:auto" {{ 'checked' if i in (activation.reviewed or []) }}> I reviewed: {{ i }}</label>{% endfor %}
+<label>Note<input name="note" value="{{ activation.note or '' }}"></label>
+<p>{% if active %}<button name="active" value="0" class="red">Deactivate</button>{% else %}<button name="active" value="1">Activate system</button>{% endif %}</p></form>
 <h2>API connections</h2><div class="scroll"><table>{% for k, v in integrations.items() %}<tr><td>{{ k }}</td><td class="{{ 'ok' if v else 'warn' }}">{{ 'configured' if v else 'not configured' }}</td></tr>{% endfor %}</table></div>
 <p class="k">Keys are read from environment variables only and are never displayed.</p>
 <h2>Financial limits</h2><div class="grid"><div class="card"><div class="k">Budget cap</div><div class="v">{{ cap|usd }}</div></div>

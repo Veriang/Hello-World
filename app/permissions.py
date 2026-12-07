@@ -39,6 +39,7 @@ ACTIONS = MappingProxyType({
     "inventory.monitor": Level.AUTOMATIC,
     "orders.monitor": Level.AUTOMATIC,
     "issue.flag": Level.AUTOMATIC,
+    "store.pause_sales": Level.AUTOMATIC,      # protective: reduces customer risk, never spends
     "recommendation.create": Level.AUTOMATIC,
     # Level 2 — owner approval required
     "store.publish_product": Level.APPROVAL_REQUIRED,
@@ -52,6 +53,9 @@ ACTIONS = MappingProxyType({
     "customer.commitment": Level.APPROVAL_REQUIRED,
     "account.register": Level.APPROVAL_REQUIRED,
     "organic.extend": Level.APPROVAL_REQUIRED,
+    "supplier.risk_exception": Level.APPROVAL_REQUIRED,
+    "content.purchase": Level.APPROVAL_REQUIRED,
+    "store.resume_sales": Level.APPROVAL_REQUIRED,
     # Level 3 — prohibited, no approval can unlock these
     "budget.exceed": Level.PROHIBITED,
     "payment.unauthorized": Level.PROHIBITED,
@@ -72,7 +76,7 @@ RESERVE_EXEMPT = frozenset({"refund.issue"})
 
 # Level 2 actions that move money must carry an amount and justification.
 MONEY_ACTIONS = frozenset({"spend.money", "ads.launch", "supplier.order_sample",
-                           "supplier.place_order", "refund.issue", "account.register"})
+                           "supplier.place_order", "refund.issue", "account.register", "content.purchase"})
 
 
 class PermissionError_(Exception):
@@ -199,6 +203,14 @@ def capital_problem(db: Session, action: str, amount_cents: int, *, include_pend
     if action not in RESERVE_EXEMPT and available - amount_cents < RULES.emergency_reserve_cents:
         return (f"would leave ${(available-amount_cents)/100:.2f}, below the protected emergency "
                 f"reserve ${RULES.emergency_reserve_cents/100:.2f}")
+    if action == "content.purchase":
+        used = ledger.category_total_cents(db, "content")
+        if include_pending:
+            used += int(db.scalar(select(func.coalesce(func.sum(Approval.amount_cents), 0)).where(
+                Approval.action == "content.purchase", Approval.status == "pending")))
+        if used + amount_cents > RULES.content_budget_cap_cents:
+            return (f"content budget: ${used/100:.2f} already used/reserved + ${amount_cents/100:.2f} > "
+                    f"${RULES.content_budget_cap_cents/100:.2f} maximum")
     if action == "ads.launch":
         used = ledger.ads_test_total_cents(db)
         if include_pending:
@@ -224,7 +236,8 @@ def decide(db: Session, approval_id: int, approve: bool, note: str = "", categor
             audit.record(db, "owner", appr.action, "denied", why=problem, approval_id=appr.id)
             db.commit()
             raise BudgetExceeded(problem)
-        ledger.commit_for_approval(db, appr, "ads_test" if appr.action == "ads.launch" else category)
+        forced = {"ads.launch": "ads_test", "content.purchase": "content"}.get(appr.action)
+        ledger.commit_for_approval(db, appr, forced or category)
     appr.status = "approved" if approve else "rejected"
     appr.decided_at = datetime.now(UTC)
     appr.decided_by = "owner"
@@ -241,3 +254,7 @@ def _run_decision_hook(db: Session, appr: Approval, approved: bool) -> None:
     if appr.action == "organic.extend":
         from app.organic.service import on_extension_decision
         on_extension_decision(db, appr, approved)
+    elif appr.action == "store.resume_sales" and approved:
+        from app.customers.complaints import resume_sales
+        resume_sales(db, appr.payload["product_id"], appr.reason or appr.decision_note or "approved by owner",
+                     actor="owner")

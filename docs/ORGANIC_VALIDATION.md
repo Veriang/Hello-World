@@ -15,7 +15,9 @@ a product eligible for a **proposed** paid test; the plan and its budget still n
 
 ## The diagnosis: bad product vs bad marketing vs not enough exposure
 Evaluated on the whole funnel, not a single visit count:
-1. **Untrusted traffic**: more than 30% of sessions are bots, duplicates or internal. Data isn't trusted, so the product can't be RED.
+1. **Suspicious traffic** (owner 2026-12-07): more than 30% of sessions excluded is a **warning only**. The test is
+   flagged, you are notified and an investigation note is needed. Invalid traffic is already excluded. The product
+   is never rejected for this alone; only an *open* investigation prevents a RED.
 2. **Not enough exposure**: fewer than 250 genuine unique visitors. Also flags views-without-clicks
    (hook/CTA problem) and clicks-without-visits (link, speed or tracking problem).
 3. **Marketing/store problem**: interest exists (≥3 add-to-carts, ≥2 checkouts or ≥1 purchase) but
@@ -23,6 +25,10 @@ Evaluated on the whole funnel, not a single visit count:
    the quality review.
 4. **Bad product**: ≥ 250 genuine visitors, page review passed, posting plan completed, and no
    meaningful buying intent. This is the only route to a RED recommendation.
+
+Every diagnosis also names the **likely issue**: product / creative / traffic / store conversion, plus a
+suggested next step that needs your approval. Fixable marketing or store problems are PARKED, never killed.
+See docs/ACTIVATION_REVIEW.md §4.
 
 ## Traffic quality
 Sessions are recorded as raw, bot, duplicate and internal; **genuine = raw − excluded**. Only genuine

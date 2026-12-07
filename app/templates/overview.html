@@ -1,5 +1,8 @@
 {% extends "base.html" %}{% block body %}{% set f = brief.finance %}
 <h1>Overview</h1>
+{% if not active %}<p class="note"><b>System not activated.</b> The content API and automated research refuse to run until you review the rules and activate in <a href="/settings">Settings</a>.</p>{% endif %}
+{% if notifications %}<h2>Alerts</h2>{% for n in notifications %}<div class="card"><b class="{{ 'bad' if n.level=='critical' else 'warn' }}">{{ n.level|upper }}: {{ n.title }}</b>
+<p>{{ n.body }}</p><form method="post" action="/notifications/{{ n.id }}/ack">{% if n.link %}<a href="{{ n.link }}">Open</a> {% endif %}<button class="ghost">Acknowledge</button></form></div>{% endfor %}{% endif %}
 <div class="grid">
 <div class="card"><div class="k">Available capital</div><div class="v">{{ f.available|usd }}</div><div class="k">of {{ f.budget_cap|usd }} cap</div></div>
 <div class="card"><div class="k">Spent (confirmed)</div><div class="v">{{ f.spent|usd }}</div><div class="k">+ {{ f.committed|usd }} committed</div></div>

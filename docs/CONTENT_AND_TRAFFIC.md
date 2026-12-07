@@ -44,12 +44,21 @@ see finances or spend money. Every rejected login is audited.
 | `GET /api/content/active` | Active organic test: product, deadline, progress, hooks/angles already used, content rules |
 | `POST /api/content/organic/{id}/posts` | Log a produced video (hook, angle, platforms, media_source, license_ref, depicts_product, ai_label_applied, optional product_url). Returns creative code + UTM links per platform. Breaking a provenance rule → 422 with the reason |
 | `POST /api/content/organic/{id}/metrics` | Cumulative metrics per platform/creative with source note |
+| `GET /api/content/organic/{id}/performance` | Creatives and angles ranked by purchases > checkouts > ATC > genuine visits |
+| `POST /api/content/usage` | Report credits used (tool, cost_cents, videos_generated). Cannot buy anything |
+
+All endpoints answer 423 until the owner activates the system. Videos showing the product with supplier
+footage need `footage_accuracy_checked: true`; add `concept` to describe the story.
 
 Recommended loop for your system: read `/active` → generate a video with an unused hook/angle →
 log it → publish with the returned tracking link → report metrics daily.
 
-## No physical inspection → supplier evidence first
-The owner decided products are never inspected. To make up for that, an organic test can only
-start when real (not simulated) evidence exists for **supplier reliability** and **refund risk**
-(e.g. supplier rating and order history, review analysis of damage/"not as described" complaints).
-*(Claude's proposal; awaiting confirmation.)*
+## No physical inspection → supplier risk score first
+An organic test can only start when the supplier risk assessment is ACCEPTABLE, or you approved an
+exception. See docs/ACTIVATION_REVIEW.md §1.
+
+## Differentiation (owner 2026-12-07)
+Compete on **story and hook**: scroll-stopping openings, problems, use cases, emotional angles and AI-built
+environments where appropriate. Don't just repost supplier footage with new captions. Supplier footage is
+used only when it accurately represents the product (checkbox per video). Log the concept for each video.
+`GET /api/content/organic/{id}/performance` shows which creatives and angles bring qualified visitors and buyers.

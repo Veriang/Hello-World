@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     ai_monthly_limit_cents: int = 2_000
     cj_api_key: str = ""
+    cj_access_token: str = ""
     shopify_store_domain: str = ""
     shopify_admin_token: str = ""
     meta_access_token: str = ""
@@ -27,7 +28,7 @@ class Settings(BaseSettings):
         """Which integrations are configured. Never returns secret values."""
         return {
             "Anthropic (Claude API)": bool(self.anthropic_api_key),
-            "CJdropshipping API": bool(self.cj_api_key),
+            "CJdropshipping API (read-only)": bool(self.cj_api_key or self.cj_access_token),
             "Shopify Admin API": bool(self.shopify_store_domain and self.shopify_admin_token),
             "Meta Marketing API": bool(self.meta_access_token),
             "TikTok API": bool(self.tiktok_access_token),

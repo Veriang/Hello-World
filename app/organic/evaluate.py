@@ -13,6 +13,8 @@ The diagnosis separates three things (owner principle):
   1. bad product                     -> only cause that can lead to RED
   2. good product, bad marketing     -> creative / CTA / product page / price / checkout problem
   3. not enough exposure             -> too few genuine product-page visits
+Suspicious traffic (> 30% bots/duplicates/internal) is a WARNING: it is excluded, flagged and investigated,
+and while the investigation is open no RED can be recommended. It never rejects a product by itself.
 Views, likes, comments, shares and saves are reported but never decide anything.
 """
 from dataclasses import dataclass, field
@@ -58,9 +60,11 @@ class Totals:
 
 @dataclass(frozen=True)
 class Diagnosis:
-    category: str           # insufficient_exposure | untrusted_traffic | marketing_or_store | bad_product
+    category: str           # insufficient_exposure | traffic_under_investigation | marketing_or_store | bad_product
+    primary_issue: str      # product | creative | traffic | store_conversion
     findings: list[str] = field(default_factory=list)
     funnel: dict = field(default_factory=dict)
+    next_step: str = ""     # a suggestion only; any further testing or spending needs owner approval
 
 
 def has_interest(t: Totals, r: Rules = RULES) -> bool:
@@ -68,41 +72,56 @@ def has_interest(t: Totals, r: Rules = RULES) -> bool:
             or t.purchases >= r.interest_min_purchases)
 
 
-def diagnose(t: Totals, *, page_review_passed: bool, r: Rules = RULES) -> Diagnosis:
+def suspicious_traffic(t: Totals, r: Rules = RULES) -> bool:
+    """Warning threshold only: flag + investigate. Never a rejection on its own."""
+    return bool(t.raw_sessions) and t.excluded_share > r.max_excluded_traffic_share
+
+
+def diagnose(t: Totals, *, page_review_passed: bool, traffic_flag_open: bool = False, r: Rules = RULES) -> Diagnosis:
+    """Results always use genuine traffic only (invalid traffic is excluded before this point)."""
     f = {
         "views": t.views, "link_clicks": t.link_clicks,
         "click_rate_pct": round(t.rate("link_clicks", "views") * 100, 2),
-        "genuine_visits": t.page_visits, "excluded_share_pct": round(t.excluded_share * 100, 1),
+        "raw_sessions": t.raw_sessions, "genuine_visits": t.page_visits,
+        "excluded_share_pct": round(t.excluded_share * 100, 1),
         "add_to_cart_rate_pct": round(t.add_to_carts / t.page_visits * 100, 2) if t.page_visits else 0.0,
         "checkout_rate_pct": round(t.checkouts / t.page_visits * 100, 2) if t.page_visits else 0.0,
         "add_to_carts": t.add_to_carts, "checkouts": t.checkouts, "purchases": t.purchases,
     }
     out: list[str] = []
-    if t.raw_sessions and t.excluded_share > r.max_excluded_traffic_share:
-        return Diagnosis("untrusted_traffic", [f"{f['excluded_share_pct']}% of sessions were bots/duplicates/"
-                                               f"internal (> {r.max_excluded_traffic_share:.0%}); data not reliable"], f)
-    if t.link_clicks and t.page_visits < 0.5 * t.link_clicks:
-        out.append(f"only {t.page_visits} genuine visits from {t.link_clicks} link clicks: "
-                   "check link/landing speed/tracking")
+    if suspicious_traffic(t, r):
+        out.append(f"{f['excluded_share_pct']}% of sessions were bots/duplicates/internal and were excluded "
+                   "(warning threshold 30%)")
+    leaky = bool(t.link_clicks) and t.page_visits < 0.5 * t.link_clicks
+    if leaky:
+        out.append(f"only {t.page_visits} genuine visits from {t.link_clicks} link clicks: check link, "
+                   "page speed or tracking")
     if t.page_visits < r.adequate_traffic_page_visits:
-        if t.views and f["click_rate_pct"] < 0.5:
-            out.append(f"click rate {f['click_rate_pct']}% from {t.views} views: hooks/CTA not driving clicks "
-                       "(marketing problem, product not judged)")
+        low_ctr = bool(t.views) and f["click_rate_pct"] < 0.5
+        if low_ctr:
+            out.append(f"click rate {f['click_rate_pct']}% from {t.views} views: hooks/CTA are not driving clicks")
         out.append(f"{t.page_visits} genuine visits < {r.adequate_traffic_page_visits} needed to judge the product")
-        return Diagnosis("insufficient_exposure", out, f)
+        issue = "creative" if low_ctr else "traffic"
+        nxt = ("new hooks/angles aimed at clicks, not views" if low_ctr else
+               "fix link/tracking first" if leaky else "more reach (more posts/platforms) before judging the product")
+        return Diagnosis("insufficient_exposure", issue, out, f, nxt)
     if has_interest(t, r):
         if t.checkouts and not t.purchases:
             out.append("checkouts started but none completed: shipping cost, trust, payment or checkout friction")
         elif t.add_to_carts and not t.checkouts:
-            out.append("add-to-carts but no checkouts: price surprise, shipping cost or trust at cart")
-        out.append("buyers show interest but do not convert enough: store/offer problem, not proven bad product")
-        return Diagnosis("marketing_or_store", out, f)
+            out.append("add-to-carts but no checkouts: price surprise, shipping cost or trust at the cart")
+        out.append("visitors show buying interest but do not convert: fixable store/offer problem, product not proven bad")
+        return Diagnosis("marketing_or_store", "store_conversion", out, f,
+                         "fix the checkout/price/shipping presentation, then re-test with owner approval")
     if not page_review_passed:
-        out.append("product page quality review not passed/recorded: cannot rule out a page problem")
-        return Diagnosis("marketing_or_store", out, f)
+        out.append("product page quality review not passed/recorded: a page problem cannot be ruled out")
+        return Diagnosis("marketing_or_store", "store_conversion", out, f, "complete the product page review")
+    if traffic_flag_open:
+        out.append("suspicious-traffic investigation still open: the product cannot be judged on this traffic")
+        return Diagnosis("traffic_under_investigation", "traffic", out, f, "finish the traffic investigation")
     out.append(f"{t.page_visits} genuine visitors to a reviewed product page produced "
                f"{t.add_to_carts} add-to-carts, {t.checkouts} checkouts, 0 purchases")
-    return Diagnosis("bad_product", out, f)
+    return Diagnosis("bad_product", "product", out, f, "owner decides whether to confirm RED")
 
 
 @dataclass(frozen=True)
@@ -113,25 +132,27 @@ class OrganicDecision:
 
 
 def decide(t: Totals, original_posts: int, *, now: datetime, ends_at: datetime, extended: bool,
-           page_review_passed: bool, r: Rules = RULES) -> OrganicDecision:
+           page_review_passed: bool, traffic_flag_open: bool = False, r: Rules = RULES) -> OrganicDecision:
     if t.purchases >= r.green_min_purchases:
         return OrganicDecision("green", [f"{t.purchases} verified purchase(s)"])
     if t.checkouts >= r.green_min_checkouts:
         return OrganicDecision("green", [f"{t.checkouts} genuine started checkouts"])
     if now < ends_at:
         return OrganicDecision("yellow", [f"testing until {ends_at:%Y-%m-%d}; {original_posts} original posts"])
-    dx = diagnose(t, page_review_passed=page_review_passed, r=r)
+    dx = diagnose(t, page_review_passed=page_review_passed, traffic_flag_open=traffic_flag_open, r=r)
     posts_needed = r.organic_posts_target + (r.organic_extension_posts if extended else 0)
     notes = list(dx.findings)
     if original_posts < posts_needed:
         notes.append(f"only {original_posts}/{posts_needed} original posts published")
     if not extended:
         return OrganicDecision("extension_review",
-                               [f"diagnosis: {dx.category}"] + notes + ["owner decides on the one 7-day extension"], dx)
+                               [f"diagnosis: {dx.category} (likely issue: {dx.primary_issue})"] + notes
+                               + ["owner decides on the one 7-day extension"], dx)
     if dx.category == "bad_product" and original_posts >= posts_needed:
         return OrganicDecision("red_recommended", ["diagnosis: bad_product"] + notes +
                                ["owner confirmation required before RED"], dx)
-    return OrganicDecision("parked", [f"diagnosis: {dx.category}"] + notes, dx)
+    return OrganicDecision("parked", [f"diagnosis: {dx.category} (likely issue: {dx.primary_issue})"] + notes
+                           + [f"suggested next step (needs owner approval): {dx.next_step}"], dx)
 
 
 def extension_end(ends_at: datetime, r: Rules = RULES) -> datetime:

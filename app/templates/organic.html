@@ -13,7 +13,12 @@
 <div class="card"><div class="k">Engagement / saves</div><div class="v">{{ tot.engagement }} / {{ tot.saves }}</div><div class="k">tracked · never purchase intent</div></div>
 <div class="card"><div class="k">Product page review</div><div class="v {{ 'ok' if t.page_review_passed else 'warn' }}">{{ 'passed' if t.page_review_passed else 'not passed' }}</div></div>
 </div>
-{% if t.diagnosis %}<h2>Diagnosis: {{ {'insufficient_exposure':'not enough exposure','untrusted_traffic':'traffic data not trustworthy','marketing_or_store':'possibly good product, marketing/store problem','bad_product':'bad product'}[t.diagnosis.category] }}</h2>
+{% if t.traffic_flag_open %}<form method="post" action="/organic/{{ t.id }}/traffic" class="card"><b class="warn">Traffic warning: over {{ (rules.max_excluded_traffic_share*100)|int }}% of sessions were excluded as bots/duplicates/internal.</b>
+<p class="k">A warning, not a rejection. Invalid traffic is already excluded from the counts. While this is open the test cannot be marked RED.</p>
+<label>What did the investigation find? (20+ chars)<input name="finding"></label><p><button class="ghost">Resolve warning</button></p></form>
+{% elif t.traffic_flag_note %}<p class="k">Traffic investigation: {{ t.traffic_flag_note }}</p>{% endif %}
+{% if t.diagnosis %}<h2>Diagnosis: {{ {'insufficient_exposure':'not enough exposure','traffic_under_investigation':'traffic under investigation','marketing_or_store':'possibly good product, marketing/store problem','bad_product':'bad product'}.get(t.diagnosis.category, t.diagnosis.category) }}</h2>
+{% if t.diagnosis.primary_issue %}<p>Likely issue: <b>{{ t.diagnosis.primary_issue.replace('_',' ') }}</b>{% if t.diagnosis.next_step %} · suggested next step (needs your approval): {{ t.diagnosis.next_step }}{% endif %}</p>{% endif %}
 <ul>{% for f in t.diagnosis.findings %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
 {% if t.decision_reasons %}<details><summary>Decision detail</summary><ul>{% for r in t.decision_reasons %}<li>{{ r }}</li>{% endfor %}</ul></details>{% endif %}
 
@@ -33,7 +38,9 @@
 <div class="row"><label>Angle<select name="angle">{% for a in angles %}<option>{{ a }}</option>{% endfor %}</select></label>
 <label>Media source<select name="media_source">{% for m in media_sources %}<option>{{ m }}</option>{% endfor %}</select></label></div>
 <label>Licence / permission reference (required)<input name="license_ref" placeholder="e.g. CJ media reseller permission; stock licence #; AI tool commercial terms"></label>
+<label>Concept / story (what makes this creative different)<input name="concept"></label>
 <label><input type="checkbox" name="depicts_product" style="width:auto" checked> Shows the product or what it does (must be real supplier footage)</label>
+<label><input type="checkbox" name="footage_accuracy_checked" style="width:auto"> I checked the supplier footage accurately represents the actual product (same item, size, colour, function)</label>
 <label><input type="checkbox" name="ai_label_applied" style="width:auto"> Platform AI-generated label applied</label>
 <label>Platforms</label>{% for pl in platforms %}<label style="display:inline;margin-right:1rem"><input type="checkbox" name="platforms" value="{{ pl }}" style="width:auto" checked> {{ pl }}</label>{% endfor %}
 <label>Post link (optional)<input name="url"></label>
@@ -55,6 +62,8 @@
 <h2>By platform &amp; creative</h2><div class="scroll"><table><tr><th>Platform</th><th>Creative</th><th>Views</th><th>Clicks</th><th>Genuine visits</th><th>Excluded</th><th>ATC</th><th>Checkouts</th><th>Purchases</th></tr>
 {% for m in rows %}<tr><td>{{ m.platform }}</td><td>{{ ('o' ~ t.id ~ '-c' ~ m.post_id) if m.post_id else 'bio' }}</td><td>{{ m.views }}</td><td>{{ m.link_clicks }}</td><td>{{ m.page_visits }}</td>
 <td>{{ m.bot_sessions + m.duplicate_sessions + m.internal_sessions }}</td><td>{{ m.add_to_carts }}</td><td>{{ m.checkouts }}</td><td>{{ m.purchases }}</td></tr>{% else %}<tr><td colspan="9">No metrics yet.</td></tr>{% endfor %}</table></div>
+{% if perf.angles %}<h2>What is working (by angle)</h2><div class="scroll"><table><tr><th>Angle</th><th>Videos</th><th>Genuine visits</th><th>ATC</th><th>Checkouts</th><th>Purchases</th></tr>
+{% for a, v in perf.angles.items() %}<tr><td>{{ a }}</td><td>{{ v.creatives }}</td><td>{{ v.genuine_visits }}</td><td>{{ v.add_to_carts }}</td><td>{{ v.checkouts }}</td><td>{{ v.purchases }}</td></tr>{% endfor %}</table></div>{% endif %}
 <h2>Videos</h2><div class="scroll"><table><tr><th>Code</th><th>Hook</th><th>Angle</th><th>Media</th><th>Platforms</th><th></th></tr>
 {% for x in posts %}<tr><td>{{ x.creative_code }}</td><td>{{ x.hook }}</td><td>{{ x.angle }}</td><td>{{ x.media_source }}{% if x.ai_label_applied %} · AI-labelled{% endif %}</td><td>{{ x.platforms|join(', ') }}</td><td>{% if not x.is_original %}<span class="tag sim">repeat</span>{% endif %}</td></tr>{% endfor %}</table></div>
 {% endblock %}

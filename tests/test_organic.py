@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.models import Approval, Product, ProductScore
+from app.models import Approval, Notification, Product, ProductScore
 from app.organic import service as org
 from app.organic.evaluate import Totals, decide, diagnose, verified_organic_purchases
 from app.permissions import decide as owner_decide
@@ -27,10 +27,19 @@ def test_only_genuine_visitors_count():
     assert t.page_visits == 280 and round(t.excluded_share, 2) == 0.30
 
 
-def test_untrusted_traffic_cannot_lead_to_red():
+def test_suspicious_traffic_alone_is_not_a_rejection():
+    # 40% excluded but no open investigation: genuine visitors are judged on their own merits
+    t = Totals(raw_sessions=500, bot_sessions=200, add_to_carts=1)
+    dx = diagnose(t, page_review_passed=True)
+    assert dx.category != "traffic_under_investigation"
+    assert any("suspicious" in f.lower() or "excluded" in f.lower() for f in dx.findings)
+
+
+def test_open_traffic_investigation_blocks_red():
     t = Totals(raw_sessions=500, bot_sessions=200)
-    assert diagnose(t, page_review_passed=True).category == "untrusted_traffic"
-    assert dec(t, extended=True).status == "parked"
+    r = decide(t, 42, now=AFTER, ends_at=END, extended=True, page_review_passed=True, traffic_flag_open=True)
+    assert r.status == "parked" and r.diagnosis.category == "traffic_under_investigation"
+    assert r.diagnosis.primary_issue == "traffic"
 
 
 # ---------- GREEN ----------
@@ -115,7 +124,8 @@ def test_only_genuine_paid_organic_orders_count():
 REQ = ("supplier_reliability", "refund_risk")
 
 
-def _product(db, name="Organizer", knockouts=(), evidence=REQ):
+def _product(db, name="Organizer", knockouts=(), evidence=REQ, supplier=True):
+    from tests.conftest import approve_supplier
     p = Product(name=name, category="Home organization")
     db.add(p)
     db.flush()
@@ -124,10 +134,13 @@ def _product(db, name="Organizer", knockouts=(), evidence=REQ):
                         knockouts=list(knockouts), inputs={}))
     db.commit()
     db.refresh(p)
+    if supplier:
+        approve_supplier(db, p)
     return p
 
 
-POST = dict(media_source="supplier_footage", license_ref="CJ product media, reseller use permitted")
+POST = dict(media_source="supplier_footage", license_ref="CJ product media, reseller use permitted",
+            footage_accuracy_checked=True)
 
 
 def test_cannot_start_on_product_failing_economics(db):
@@ -237,8 +250,43 @@ def test_green_does_not_request_or_spend_anything(db):
     assert db.query(Approval).count() == 0
 
 
-def test_supplier_evidence_required_because_products_are_never_inspected(db):
-    with pytest.raises(org.OrganicError, match="supplier reliability, refund risk"):
-        org.start(db, _product(db, evidence=()))
-    with pytest.raises(org.OrganicError, match="refund risk"):
-        org.start(db, _product(db, "b", evidence=("supplier_reliability",)))
+def test_supplier_assessment_required_because_products_are_never_inspected(db):
+    with pytest.raises(org.OrganicError, match="no supplier risk assessment"):
+        org.start(db, _product(db, supplier=False))
+
+
+def test_supplier_footage_must_be_checked_for_accuracy(db):
+    t = org.start(db, _product(db))
+    with pytest.raises(org.OrganicError, match="accurately represents"):
+        org.add_post(db, t.id, hook="Fix your sink", angle="demo", platforms=["tiktok"],
+                     media_source="supplier_footage", license_ref="CJ media")
+    p = org.add_post(db, t.id, hook="Fix your sink", angle="demo", platforms=["tiktok"], concept="tiny-apartment story",
+                     **POST)
+    assert p.footage_accuracy_checked and p.concept == "tiny-apartment story"
+
+
+def test_traffic_over_30_percent_flags_and_notifies_but_resolves(db):
+    t = org.start(db, _product(db))
+    org.record_metrics(db, t.id, "tiktok", {"raw_sessions": 100, "bot_sessions": 40}, "Shopify")
+    db.refresh(t)
+    assert t.traffic_flag_open
+    assert db.query(Notification).filter(Notification.title.like("%traffic%")).count() == 1
+    with pytest.raises(Exception):
+        org.resolve_traffic_flag(db, t.id, "short", "owner")
+    org.resolve_traffic_flag(db, t.id, "Bot spike from one referrer, excluded from counts", "owner")
+    db.refresh(t)
+    assert not t.traffic_flag_open and "referrer" in t.traffic_flag_note
+    # same level after investigation: stays resolved; clearly worse: flagged again
+    org.record_metrics(db, t.id, "tiktok", {"raw_sessions": 110, "bot_sessions": 44}, "Shopify")
+    db.refresh(t)
+    assert not t.traffic_flag_open
+    org.record_metrics(db, t.id, "tiktok", {"raw_sessions": 120, "bot_sessions": 60}, "Shopify")
+    db.refresh(t)
+    assert t.traffic_flag_open
+
+
+def test_parked_diagnosis_names_primary_issue(db):
+    dx = diagnose(tot(300, add_to_carts=6, checkouts=2), page_review_passed=True)
+    assert dx.primary_issue == "store_conversion" and dx.next_step
+    dx = diagnose(tot(40, views=40_000, link_clicks=40), page_review_passed=True)
+    assert dx.primary_issue == "creative"

@@ -14,6 +14,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import audit
+from app.activation import is_active
+from app.content_budget import ContentBudgetError, record_usage
 from app.config import get_settings
 from app.db import get_db
 from app.models import OrganicTest
@@ -33,6 +35,8 @@ def require_content_token(authorization: str = Header(default=""), db: Session =
         audit.record(db, ACTOR, "content_api.auth", "denied")
         db.commit()
         raise HTTPException(401, "invalid content token")
+    if not is_active(db):
+        raise HTTPException(423, "system not activated by the owner")
 
 
 auth = [Depends(require_content_token)]
@@ -51,6 +55,8 @@ def active(db: Session = Depends(get_db)):
             "used_hooks": [{"hook": p.hook, "angle": p.angle} for p in posts],
             "allowed_angles": org.ANGLES, "allowed_media_sources": org.MEDIA_SOURCES,
             "rules": ["AI footage may not depict the product or its function; demos = real supplier footage",
+                      "supplier footage only when checked to accurately represent the actual product",
+                      "compete on story and hook; do not simply repost supplier footage with new captions",
                       "licence/permission reference required", "AI-generated/mixed content must carry the AI label",
                       "same hook + angle = repeat (not counted)", "no unverifiable or misleading claims"],
         })
@@ -66,6 +72,8 @@ class PostIn(BaseModel):
     depicts_product: bool = True
     ai_label_applied: bool = False
     url: str = ""
+    footage_accuracy_checked: bool = False
+    concept: str = Field(default="", description="story / problem / use case / emotional angle")
     product_url: str | None = Field(default=None, description="https product page URL to build tracking links")
 
 
@@ -75,7 +83,8 @@ def add_post(tid: int, body: PostIn, db: Session = Depends(get_db)):
         p = org.add_post(db, tid, hook=body.hook, angle=body.angle, platforms=body.platforms,
                          media_source=body.media_source, license_ref=body.license_ref,
                          depicts_product=body.depicts_product, ai_label_applied=body.ai_label_applied,
-                         url=body.url, actor=ACTOR)
+                         url=body.url, footage_accuracy_checked=body.footage_accuracy_checked,
+                         concept=body.concept, actor=ACTOR)
         links = {}
         if body.product_url:
             t = db.get(OrganicTest, tid)
@@ -104,3 +113,30 @@ def add_metrics(tid: int, body: MetricsIn, db: Session = Depends(get_db)):
     except org.OrganicError as e:
         raise HTTPException(422, str(e)) from e
     return {"metric_id": m.id, "genuine_visits": m.page_visits}
+
+
+@router.get("/organic/{tid}/performance", dependencies=auth)
+def performance(tid: int, db: Session = Depends(get_db)):
+    t = db.get(OrganicTest, tid)
+    if t is None:
+        raise HTTPException(404, "unknown organic test")
+    return org.creative_performance(db, t)
+
+
+class UsageIn(BaseModel):
+    tool: str
+    cost_cents: int
+    videos_generated: int
+    organic_test_id: int | None = None
+    note: str = ""
+
+
+@router.post("/usage", dependencies=auth, status_code=201)
+def usage(body: UsageIn, db: Session = Depends(get_db)):
+    """Report consumption of ALREADY APPROVED and purchased credits. This endpoint cannot buy anything."""
+    try:
+        u = record_usage(db, tool=body.tool, cost_cents=body.cost_cents, videos_generated=body.videos_generated,
+                         organic_test_id=body.organic_test_id, note=body.note, actor=ACTOR)
+    except ContentBudgetError as e:
+        raise HTTPException(422, str(e)) from e
+    return {"usage_id": u.id}

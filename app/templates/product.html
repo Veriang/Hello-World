@@ -2,6 +2,8 @@
 <h1>{{ p.name }} {% if p.is_simulated %}<span class="tag sim">SIMULATED</span>{% endif %} <span class="tag">{{ p.status }}</span></h1>
 <p>{{ p.description }}</p>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
+{% if sales and sales.paused %}<p class="err"><b>NEW SALES PAUSED ({{ sales.severity }})</b> since {{ sales.paused_at.strftime('%Y-%m-%d %H:%M') }}: {{ sales.reason }}.
+Nothing resumes, no supplier is changed and no money is spent automatically.</p>{% endif %}
 {% if s %}{% set u = s.inputs.unit_economics %}
 <div class="grid">
 <div class="card"><div class="k">Opportunity score</div><div class="v">{{ s.total }}/100</div><div class="k">{{ s.inputs.label }}</div></div>
@@ -16,7 +18,36 @@
 {% for k, b in s.breakdown.items() %}<tr><td>{{ k.replace('_',' ') }}</td><td>{{ b.weight }}</td><td>{{ b.score }}</td>
 <td class="{{ 'warn' if b.source=='none' }}">{{ b.evidence }}</td><td>{% if b.source=='simulated' %}<span class="tag sim">simulated</span>{% else %}{{ b.source }}{% endif %}</td></tr>{% endfor %}</table></div>
 <h2>Unit economics (per order)</h2><div class="scroll"><table>{% for k, v in u.items() %}<tr><td>{{ k.replace('_',' ') }}</td><td>{{ v }}</td></tr>{% endfor %}</table></div>
+{% endif %}
+<h2>Supplier risk (replaces physical inspection)</h2>
+{% if assessment %}{% set r = assessment.result %}
+<p><span class="tag {{ 'ok' if assessment.outcome=='acceptable' else 'sim' }}">{{ assessment.outcome|upper }}</span>
+{{ assessment.points }} risk points (acceptable ≤ 30, proposed) · {{ assessment.supplier_name }} · by {{ assessment.assessed_by }} {{ assessment.at.strftime('%Y-%m-%d') }}</p>
+{% if r.missing %}<p class="warn">Missing: {{ r.missing|join('; ') }}</p>{% endif %}
+<div class="scroll"><table><tr><th>Factor</th><th>Points</th><th>Evidence</th></tr>
+{% for f in r.factors %}<tr><td>{{ f.factor }}{% if f.red_flag %} <span class="tag sim">red flag</span>{% endif %}</td><td>{{ f.points }}</td><td>{{ f.evidence }}</td></tr>{% endfor %}</table></div>
+<p class="k">Sources: {{ assessment.evidence.sources|join(' · ') }}</p>
+{% if assessment.outcome != 'acceptable' %}
+{% if exception %}<p>Owner exception <a href="/approvals">#{{ exception.id }}</a>: <b>{{ exception.status }}</b></p>
+{% else %}<form method="post" action="/products/{{ p.id }}/supplier-exception" class="card"><b>Request an owner exception</b>
+<label>Why is this risk acceptable? (30+ chars)<textarea name="justification" rows="2"></textarea></label><p><button class="ghost">Send to approvals</button></p></form>{% endif %}
+{% endif %}
+{% else %}<p class="warn">No supplier assessment yet. Organic testing is blocked until one is acceptable or you approve an exception.</p>{% endif %}
+<details><summary>Record a supplier assessment</summary>
+<form method="post" action="/products/{{ p.id }}/supplier" class="card">
+<div class="row"><label>Supplier<input name="supplier_name" required></label><label>Rating (0-5)<input name="rating" inputmode="decimal"></label>
+<label>Total orders<input name="total_orders" inputmode="numeric"></label><label>Months selling this product<input name="months_selling_this_product" inputmode="decimal"></label></div>
+<label>Refund policy<input name="refund_policy"></label><label>Return policy<input name="return_policy"></label><label>Dispute policy<input name="dispute_policy"></label>
+<div class="row"><label>Product reviews (count)<input name="product_reviews_count" inputmode="numeric"></label><label>Latest review<input type="date" name="latest_review_date"></label>
+<label>Reviews analysed<input name="reviews_analyzed" inputmode="numeric"></label><label>…mentioning damage/defects/poor materials/not as described<input name="negative_quality_reviews" inputmode="numeric"></label></div>
+<div class="row"><label>Response rate %<input name="response_rate_pct" inputmode="decimal"></label><label>On-time fulfillment %<input name="on_time_fulfillment_pct" inputmode="decimal"></label></div>
+<p class="k">If an item is genuinely unavailable, say why (small penalty instead of a block):</p>
+<div class="row">{% for k in ['product_reviews_count','negative_quality_reviews','response_rate_pct','on_time_fulfillment_pct'] %}<label>{{ k.replace('_',' ') }} unavailable because<input name="na_{{ k }}"></label>{% endfor %}</div>
+<label>Sources (one per line: URLs, screenshots, API)<textarea name="sources" rows="2" required></textarea></label>
+<p><button>Score supplier</button></p></form></details>
+{% if s %}
 <h2>Organic validation (required before any paid test)</h2>
+{% if launch_blocker %}<p class="warn">Blocked: {{ launch_blocker }}</p>{% endif %}
 {% for o in organic_tests %}<p><a href="/organic/{{ o.id }}">Organic test #{{ o.id }}</a> <span class="tag">{{ o.status|upper }}</span></p>{% endfor %}
 <form method="post" action="/products/{{ p.id }}/organic"><button class="ghost">Start 14-day organic test</button></form>
 <h2>Paid tests</h2>
@@ -28,4 +59,19 @@
 {% if p.tests %}<label>Re-test justification (what is materially different?)<textarea name="retest_justification" rows="2"></textarea></label>{% endif %}
 <p><button>Create test plan</button></p></form>
 <p class="k">Scoring {{ s.scoring_version }} · {{ s.at.strftime('%Y-%m-%d %H:%M UTC') }}</p>
-{% endif %}{% endblock %}
+{% endif %}
+<h2>Customer risk</h2>
+<div class="grid">{% for k, v in cx.items() %}<div class="card"><div class="k">{{ k.replace('_',' ') }}</div><div class="v">{{ v }}</div></div>{% endfor %}</div>
+<p class="k">2 quality complaints within the first 10 delivered orders, or any safety complaint, pauses new sales automatically. Only you can resume.</p>
+{% if sales and sales.paused %}<form method="post" action="/products/{{ p.id }}/resume" class="card"><b>Resume sales (your decision)</b>
+<label>What changed / why is it safe? (20+ chars)<textarea name="note" rows="2"></textarea></label><p><button class="red">Resume new sales</button></p></form>{% endif %}
+<details><summary>Record an order, complaint, refund or chargeback</summary>
+<form method="post" action="/products/{{ p.id }}/order" class="card"><b>Order</b><div class="row"><label>Order ID<input name="external_id" required></label>
+<label>Amount $<input name="amount" inputmode="decimal"></label><label>Delivered<input type="date" name="delivered_at"></label>
+<label><input type="checkbox" name="is_test" style="width:auto"> test order</label></div><p><button class="ghost">Save order</button></p></form>
+<form method="post" action="/products/{{ p.id }}/complaint" class="card"><b>Complaint</b><div class="row"><label>Category<select name="category">{% for c in cx_categories %}<option>{{ c }}</option>{% endfor %}</select></label>
+<label>Order ID<input name="order_external_id"></label></div><label>Description<input name="description" required></label><p><button class="ghost">Save complaint</button></p></form>
+<form method="post" action="/products/{{ p.id }}/refund" class="card"><b>Refund (already issued)</b><div class="row"><label>Amount $<input name="amount" inputmode="decimal" required></label><label>Reason<input name="reason"></label></div><p><button class="ghost">Save refund</button></p></form>
+<form method="post" action="/products/{{ p.id }}/chargeback" class="card"><b>Chargeback</b><div class="row"><label>Amount $<input name="amount" inputmode="decimal" required></label><label>Reason<input name="reason"></label></div><p><button class="ghost">Save chargeback</button></p></form>
+</details>
+{% endblock %}

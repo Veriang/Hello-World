@@ -112,3 +112,10 @@ def settle_commitment(db: Session, appr: Approval, actual_cents: int) -> None:
     audit.record(db, "system", "ledger.settled", "recorded", approval_id=appr.id,
                  reserved_cents=reserved, actual_cents=actual_cents,
                  overspend=actual_cents > reserved)
+
+
+def category_total_cents(db: Session, category: str) -> int:
+    q = select(func.coalesce(func.sum(LedgerEntry.amount_cents), 0)).where(
+        LedgerEntry.category == category, LedgerEntry.kind == "expense",
+        LedgerEntry.status.in_(("committed", "confirmed")), LedgerEntry.is_simulated.is_(False))
+    return int(db.scalar(q))

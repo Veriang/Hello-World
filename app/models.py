@@ -1,7 +1,7 @@
 """Persistent records. Money is always stored as integer USD cents."""
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Float, JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -65,6 +65,7 @@ class Product(Base):
     category: Mapped[str] = mapped_column(String(100), default="")
     status: Mapped[str] = mapped_column(String(24), default="candidate")  # candidate|shortlisted|testing|rejected|winner|retired
     data_source: Mapped[str] = mapped_column(String(32), default="manual")  # manual|simulated|cj_api|...
+    external_ref: Mapped[str | None] = mapped_column(String(80), nullable=True, unique=True)  # e.g. cj:<pid>
     is_simulated: Mapped[bool] = mapped_column(Boolean, default=False)
     suggested_price_cents: Mapped[int] = mapped_column(Integer, default=0)
     notes: Mapped[str] = mapped_column(Text, default="")
@@ -185,6 +186,9 @@ class OrganicTest(Base):
     page_review_notes: Mapped[str] = mapped_column(Text, default="")
     extension_approval_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     owner_note: Mapped[str] = mapped_column(Text, default="")
+    traffic_flag_open: Mapped[bool] = mapped_column(Boolean, default=False)
+    traffic_flag_note: Mapped[str] = mapped_column(Text, default="")
+    traffic_flag_resolved_share: Mapped[float | None] = mapped_column(Float, nullable=True)  # re-flag only if share rises
     product: Mapped[Product] = relationship()
     posts: Mapped[list["ContentPost"]] = relationship(back_populates="test", order_by="ContentPost.id")
     metrics: Mapped[list["OrganicMetric"]] = relationship(back_populates="test", order_by="OrganicMetric.id")
@@ -206,6 +210,8 @@ class ContentPost(Base):
     depicts_product: Mapped[bool] = mapped_column(Boolean, default=True)
     ai_label_applied: Mapped[bool] = mapped_column(Boolean, default=False)
     produced_by: Mapped[str] = mapped_column(String(64), default="")
+    footage_accuracy_checked: Mapped[bool] = mapped_column(Boolean, default=False)
+    concept: Mapped[str] = mapped_column(Text, default="")   # story / problem / use case / emotional angle
     test: Mapped[OrganicTest] = relationship(back_populates="posts")
 
 
@@ -231,3 +237,101 @@ class OrganicMetric(Base):
     saves: Mapped[int] = mapped_column(Integer, default=0)
     source_note: Mapped[str] = mapped_column(Text, default="")    # e.g. "Shopify analytics, utm_medium=organic"
     test: Mapped[OrganicTest] = relationship(back_populates="metrics")
+
+
+class SupplierAssessment(Base):
+    """Supplier risk evidence for one product. Kept forever (history)."""
+    __tablename__ = "supplier_assessments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    assessed_by: Mapped[str] = mapped_column(String(64))
+    supplier_name: Mapped[str] = mapped_column(String(200))
+    evidence: Mapped[dict] = mapped_column(JSON, default=dict)
+    outcome: Mapped[str] = mapped_column(String(16))      # acceptable|insufficient|concerning
+    points: Mapped[int] = mapped_column(Integer)
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    exception_approval_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    external_id: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_test: Mapped[bool] = mapped_column(Boolean, default=False)
+    amount_cents: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Complaint(Base):
+    __tablename__ = "complaints"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    category: Mapped[str] = mapped_column(String(24))
+    description: Mapped[str] = mapped_column(Text, default="")
+    recorded_by: Mapped[str] = mapped_column(String(64))
+
+
+class Refund(Base):
+    __tablename__ = "refunds"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text, default="")
+
+
+class Chargeback(Base):
+    __tablename__ = "chargebacks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="open")
+
+
+class SalesState(Base):
+    """Whether a product may take new orders. Pausing is automatic; resuming is owner-only."""
+    __tablename__ = "sales_state"
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), primary_key=True)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    severity: Mapped[str] = mapped_column(String(16), default="")   # quality|safety
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resume_note: Mapped[str] = mapped_column(Text, default="")
+    # Complaints the owner already reviewed when resuming; only NEW ones can trigger another pause
+    ack_quality_orders: Mapped[int] = mapped_column(Integer, default=0)
+    ack_safety: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Notification(Base):
+    """Owner alerts shown on the dashboard (email/push delivery can be added later)."""
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    level: Mapped[str] = mapped_column(String(16))      # info|warning|critical
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    link: Mapped[str] = mapped_column(String(200), default="")
+    acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ContentUsage(Base):
+    """Consumption of already-purchased AI generation credits, reported by the content system."""
+    __tablename__ = "content_usage"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    organic_test_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tool: Mapped[str] = mapped_column(String(64))
+    cost_cents: Mapped[int] = mapped_column(Integer)
+    videos_generated: Mapped[int] = mapped_column(Integer, default=0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    reported_by: Mapped[str] = mapped_column(String(64))
