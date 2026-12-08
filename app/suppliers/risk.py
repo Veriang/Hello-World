@@ -61,6 +61,8 @@ class SupplierEvidence:
     limited: dict[str, str] = field(default_factory=dict)
     # evidence item key -> {"level": verified|limited|none, "why": ..., "required": bool} (display)
     levels: dict[str, dict] = field(default_factory=dict)
+    # evidence the owner's spot-check found false: supplier is INSUFFICIENT until each item is re-documented
+    invalidated: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -197,6 +199,8 @@ def assess(e: SupplierEvidence, today: date) -> RiskResult:
 
     if not e.sources:
         missing.append("sources for the evidence")
+    for x in e.invalidated:
+        missing.append(f"spot-check failed - {x} (re-document from a valid source)")
 
     risk = sum(f["points"] for f in factors if f["kind"] == "risk")
     unc = sum(f["points"] for f in factors if f["kind"] == "uncertainty")

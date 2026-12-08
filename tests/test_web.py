@@ -124,6 +124,12 @@ def test_organic_flow_through_dashboard(owner_client, db):
     page = owner_client.post(f"/products/{pid}/assess").text
     assert "ACCEPTABLE" in page and "provisional" in page and "uncertainty" in page, page[:2000]
     assert "Store rating 4.8" in page                                  # exact evidence shown
+    # first product: the owner must spot-check evidence before approving it
+    assert "first product: spot-check" in owner_client.post(f"/products/{pid}/organic").text
+    from app.models import SupplierFinding
+    for fid in [f.id for f in db.query(SupplierFinding).filter_by(product_id=pid).limit(3)]:
+        owner_client.post(f"/products/{pid}/spotcheck", data={"finding_id": fid, "result": "passed",
+                                                              "note": "opened the page, matches"})
     r = owner_client.post(f"/products/{pid}/organic", follow_redirects=False)
     assert r.status_code == 303
     url = r.headers["location"]

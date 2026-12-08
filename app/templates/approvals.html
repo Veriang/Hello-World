@@ -6,6 +6,14 @@
 <b>#{{ a.id }} {{ a.action }}</b> <span class="tag">{{ a.status }}</span> {% if a.amount_cents %}<b>{{ a.amount_cents|usd }}</b> → leaves {{ (fin.available - a.amount_cents)|usd }}{% endif %}
 <div class="k">by {{ a.requested_by }} · {{ a.created_at.strftime('%Y-%m-%d %H:%M') }}</div>
 {% if a.reason %}<p><b>Why:</b> {{ a.reason }}<br><b>Expected benefit:</b> {{ a.expected_benefit }}<br><b>Downside risk:</b> {{ a.downside_risk }}</p>{% endif %}
+{% set e = evidence.get(a.id) if evidence else None %}{% if e %}
+<div class="card"><b>Supplier evidence (product <a href="/products/{{ e.product_id }}">#{{ e.product_id }}</a>)</b>
+<p class="warn">{{ e.disclaimer }}</p>
+{% if e.flags %}<ul>{% for x in e.flags %}<li class="bad">{{ x }}</li>{% endfor %}</ul>{% else %}<p class="k">No automated flags.</p>{% endif %}
+<div class="scroll"><table><tr><th>Item</th><th>Value</th><th>Status</th><th>Source</th><th>Quoted evidence</th><th>Spot-check</th></tr>
+{% for f in e.findings|reverse %}<tr><td>{{ e.labels[f.item] }}</td><td>{{ f.value }}</td><td>{{ f.status }}</td>
+<td>{% if f.source_url %}<a href="{{ f.source_url }}" rel="noopener noreferrer" target="_blank">{{ f.source_url }}</a>{% endif %} {{ f.accessed_on or '' }}</td>
+<td>{{ f.excerpt }}{% if f.note %}<div class="k">{{ f.note }}</div>{% endif %}</td><td>{{ f.spot_check }}</td></tr>{% endfor %}</table></div></div>{% endif %}
 <details><summary>Exact payload</summary><pre style="white-space:pre-wrap">{{ a.payload|tojson(indent=2) }}</pre></details>
 {% if a.status=='pending' %}<form method="post" action="/approvals/{{ a.id }}" class="row" style="margin-top:.5rem">
 <input name="note" placeholder="note (optional)">{% if a.amount_cents %}<select name="category">{% for c in ['infrastructure','domain','software','samples','marketing','other'] %}<option>{{ c }}</option>{% endfor %}</select>{% endif %}

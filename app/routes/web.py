@@ -56,6 +56,9 @@ def render(request: Request, name: str, **ctx):
         ctx["findings"] = _sup.findings(db, pid_)
         ctx["roles"], ctx["policy_days"] = tuple(_ev.FULFILLMENT_ROLES), _ev.POLICY_CURRENT_DAYS
         ctx["uncertainty"] = _sup.uncertainty_text(ctx["assessment"]) if ctx["assessment"] else ""
+        from datetime import UTC as _UTC, datetime as _dt
+        ctx["ev_flags"] = _ev.evidence_flags(ctx["findings"], _dt.now(_UTC).date())
+        ctx["ev_disclaimer"] = _ev.DISCLAIMER
     pending = 0
     if db is not None:
         pending = len(db.scalars(select(Approval.id).where(Approval.status == "pending")).all())
@@ -117,8 +120,9 @@ def notification_ack(nid: int, db: Session = Depends(get_db)):
 def products(request: Request, db: Session = Depends(get_db)):
     rows = db.scalars(select(Product).order_by(Product.id.desc())).all()
     rows = sorted(rows, key=lambda p: (p.scores[0].total if p.scores else -1), reverse=True)
+    from app.research.candidates import top_candidates
     return render(request, "products.html", db=db, products=rows, criteria=JUDGEMENT_CRITERIA,
-                  weights=WEIGHTS, error=None)
+                  weights=WEIGHTS, error=None, top=top_candidates(db))
 
 
 @router.post("/products", dependencies=owner)
@@ -156,7 +160,27 @@ def product_detail(pid: int, request: Request, db: Session = Depends(get_db)):
 @router.get("/approvals", response_class=HTMLResponse, dependencies=owner)
 def approvals(request: Request, db: Session = Depends(get_db)):
     rows = db.scalars(select(Approval).order_by(Approval.id.desc()).limit(200)).all()
-    return render(request, "approvals.html", db=db, rows=rows, fin=ledger.summary(db), error=None)
+    return render(request, "approvals.html", db=db, rows=rows, fin=ledger.summary(db), error=None,
+                  evidence=_approval_evidence(db, rows))
+
+
+def _approval_evidence(db: Session, rows) -> dict:
+    """Supplier approvals show every source link, quote and flag (owner 2026-12-08)."""
+    from app.models import SupplierAssessment
+    from app.suppliers import evidence as ev
+    from app.suppliers import service as sup
+    out = {}
+    today = datetime.now(UTC).date()
+    for a in rows:
+        if a.action != "supplier.risk_exception" or a.status != "pending":
+            continue
+        asm = db.get(SupplierAssessment, (a.payload or {}).get("assessment_id"))
+        if asm is None:
+            continue
+        fs = sup.findings(db, asm.product_id)
+        out[a.id] = {"product_id": asm.product_id, "findings": fs, "flags": ev.evidence_flags(fs, today),
+                     "labels": {k: i.label for k, i in ev.ITEMS.items()}, "disclaimer": ev.DISCLAIMER}
+    return out
 
 
 @router.post("/approvals/{aid}", dependencies=owner)
@@ -166,7 +190,8 @@ def approvals_decide(aid: int, request: Request, decision: str = Form(...), note
         permissions.decide(db, aid, decision == "approve", note, category)
     except permissions.PermissionError_ as e:
         rows = db.scalars(select(Approval).order_by(Approval.id.desc()).limit(200)).all()
-        return render(request, "approvals.html", db=db, rows=rows, fin=ledger.summary(db), error=str(e))
+        return render(request, "approvals.html", db=db, rows=rows, fin=ledger.summary(db), error=str(e),
+                      evidence=_approval_evidence(db, rows))
     return RedirectResponse("/approvals", status_code=303)
 
 
@@ -229,7 +254,30 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
                   error=request.query_params.get("error"),
                   actions=sorted(permissions.ACTIONS.items(), key=lambda kv: (kv[1], kv[0])),
                   cap=ledger.budget_cap_cents(db), ai_limit=_ai_limit_cents(),
-                  rules=RULES.__dict__, rules_version=RULES_VERSION, unconfirmed=UNCONFIRMED)
+                  rules=RULES.__dict__, rules_version=RULES_VERSION, unconfirmed=UNCONFIRMED,
+                  console=_ai_console(db), console_methods=_ai_console_methods())
+
+
+def _ai_console(db):
+    from app.ai.budget import console_limit
+    return console_limit(db)
+
+
+def _ai_console_methods():
+    from app.ai.budget import CONSOLE_METHODS
+    return CONSOLE_METHODS
+
+
+@router.post("/settings/ai-console", dependencies=owner)
+def settings_ai_console(method: str = Form(""), note: str = Form(""), db: Session = Depends(get_db)):
+    from urllib.parse import quote
+
+    from app.ai.budget import AIRequestRefused, confirm_console_limit
+    try:
+        confirm_console_limit(db, method, note)
+    except AIRequestRefused as e:
+        return RedirectResponse("/settings?error=" + quote(str(e)), status_code=303)
+    return RedirectResponse("/settings", status_code=303)
 
 
 @router.post("/settings/activation", dependencies=owner)
@@ -416,6 +464,8 @@ async def product_op(pid: int, op: str, request: Request, db: Session = Depends(
                 raise ValueError(str(e)) from None
         elif op == "assess":
             sup.assess_from_findings(db, p, "owner")
+        elif op == "spotcheck":
+            sup.spot_check(db, int(f.get("finding_id") or 0), f.get("result") == "passed", f.get("note", ""), "owner")
         elif op == "flag":
             cx.resolve_flag(db, int(f.get("flag_id") or 0), f.get("finding", ""), "owner")
         elif op == "supplier-exception":

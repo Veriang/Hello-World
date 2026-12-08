@@ -1,5 +1,17 @@
 # Development log
 
+## 2026-12-08: Owner launch decisions ✅
+- **CJ policy freshness:** a policy page counts only if it was read during the assessment (same day). Otherwise it is recorded as unavailable, with the reason. Running tests are not re-checked; reassessments and new launches are.
+- **Spot-checks:** owner Passed/Failed per finding (migration 0008).
+  - The first product needs 3 passes.
+  - A failure invalidates the finding, makes the supplier INSUFFICIENT, and pauses sales if the product was selling or testing and launch was allowed before.
+- **Evidence review:** source links, quotes, flags and the "automated checks don't prove truth" disclaimer appear on the product and approval pages.
+- **Model tiers:** routine tasks use Haiku 5.5; supplier-risk and strategic analysis use Opus 5.5. Overrides are refused, and one $20 ceiling covers all models.
+- **Second limit:** no Claude call until the owner records an Anthropic-side limit (console limit, or prepaid credits ≤$20 with auto-reload off).
+- **Phase 2 view:** the best 3 candidates, ranked by supplier evidence, then US→US ≤7 days, then score. It shows actual cost, shipping, margins, competition and evidence.
+- `docs/LAUNCH.md` runbook added. Review version is now `2026-12-08b`, so re-activation is required.
+- 272 tests pass. All test data is SIMULATED.
+
 ## 2026-12-08: Evidence levels, product sales evidence, complaint counting, enforced Claude API limit ✅
 - **Supplier evidence:**
   - new required item `product_order_count` (product scope only), with a minimum of 30. Fewer or unverifiable means INSUFFICIENT (limited);

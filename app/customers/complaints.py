@@ -53,6 +53,10 @@ def can_sell(db: Session, product_id: int) -> bool:
     return not (st and st.paused)
 
 
+def pause(db: Session, product: Product, severity: str, reason: str) -> None:
+    _pause(db, product, severity, reason)
+
+
 def _pause(db: Session, product: Product, severity: str, reason: str) -> None:
     st = sales_state(db, product.id)
     already = st.paused
@@ -62,8 +66,9 @@ def _pause(db: Session, product: Product, severity: str, reason: str) -> None:
     st.paused, st.paused_at, st.resumed_at = True, datetime.now(UTC), None
     st.reason = reason if not already else st.reason + " | " + reason
     level = "critical" if severity == "safety" else "warning"
-    title = (f"SAFETY complaint: sales of '{product.name}' paused" if severity == "safety"
-             else f"Quality complaints: sales of '{product.name}' paused")
+    title = {"safety": f"SAFETY complaint: sales of '{product.name}' paused",
+             "supplier": f"Supplier evidence failed a spot-check: sales of '{product.name}' paused"}.get(
+        severity, f"Quality complaints: sales of '{product.name}' paused")
     notify(db, level, title, reason + " — sales stay paused until you decide. No refunds, supplier changes or "
                                      "spending happen automatically.", f"/products/{product.id}")
     audit.record(db, "agent:customer_service", "sales.paused", severity, product_id=product.id, reason=reason)

@@ -1,5 +1,15 @@
 {% extends "base.html" %}{% block body %}
 <h1>Product research</h1>
+<h2>Best 3 candidates for your decision</h2>
+{% if top %}<div class="scroll"><table><tr><th>#</th><th>Product</th><th>Price</th><th>Cost</th><th>Shipping</th><th>Delivery</th><th>Gross margin</th><th>Contribution before ads</th><th>Break-even CPA</th><th>Competition</th><th>Supplier evidence</th></tr>
+{% for c in top %}<tr><td>{{ loop.index }}</td><td><a href="/products/{{ c.product.id }}">{{ c.product.name }}</a>{% if c.simulated %} <span class="tag sim">SIMULATED</span>{% endif %}<div class="k">{{ c.product.category }} · score {{ c.score }} ({{ (c.confidence*100)|round|int }}% evidence-backed)</div></td>
+<td>{{ c.price_cents|usd if c.price_cents else '—' }}</td><td>{{ c.cost_cents|usd if c.cost_cents is not none else '—' }}</td><td>{{ c.shipping_cents|usd if c.shipping_cents is not none else '—' }}</td>
+<td class="{{ 'ok' if c.fast else 'warn' }}">{{ c.ship_days or '?' }} days{% if c.ships_from %} from {{ c.ships_from }}{% endif %}</td>
+<td>{{ c.gross_margin_pct ~ '%' if c.gross_margin_pct is not none else '—' }}</td><td>{{ '$' ~ c.contribution_before_ads if c.contribution_before_ads is not none else '—' }}</td><td>{{ '$' ~ c.break_even_cpa if c.break_even_cpa is not none else '—' }}</td>
+<td>{{ c.competition }}</td>
+<td><span class="tag {{ 'ok' if c.supplier_outcome=='acceptable' else 'sim' }}">{{ c.supplier_outcome|upper }}</span> {{ c.sources }} sources{% if c.flags %}<div class="bad">{{ c.flags|length }} flag(s)</div>{% endif %}{% if c.blocker %}<div class="k">{{ c.blocker[:160] }}</div>{% endif %}</td></tr>{% endfor %}</table></div>
+<p class="k">Ranked: supplier evidence ACCEPTABLE first, then US-to-US delivery within 7 days, then score. Costs and shipping are from the latest supplier quote. Margins are estimates before ads. Nothing is ordered or bought. Approving a product = starting its organic test from the product page.</p>
+{% else %}<p class="k">No candidates yet. Run CJ research once credentials are connected.</p>{% endif %}
 <div class="scroll"><table><tr><th>Product</th><th>Status</th><th>Score</th><th>Confidence</th><th>Break-even ROAS</th></tr>
 {% for p in products %}{% set s = p.scores[0] if p.scores else None %}
 <tr><td><a href="/products/{{ p.id }}">{{ p.name }}</a> {% if p.is_simulated %}<span class="tag sim">SIMULATED</span>{% endif %}<div class="k">{{ p.category }}</div></td>

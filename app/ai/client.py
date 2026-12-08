@@ -10,7 +10,19 @@ from sqlalchemy.orm import Session
 from app.ai import budget
 from app.config import get_settings
 
-DEFAULT_MODEL = "claude-opus-5-5"
+# Model by task (owner 2026-12-08): a cost-effective model for routine work, the more capable model only where
+# better reasoning materially matters. All models share the one $20/month ceiling in app/ai/budget.py.
+ROUTINE_MODEL = "claude-haiku-5-5"
+REASONING_MODEL = "claude-opus-5-5"
+TASK_MODELS = {
+    "research_organization": ROUTINE_MODEL,
+    "content_planning": ROUTINE_MODEL,
+    "scripts": ROUTINE_MODEL,
+    "reporting": ROUTINE_MODEL,
+    "analytics": ROUTINE_MODEL,
+    "supplier_risk_assessment": REASONING_MODEL,
+    "strategic_analysis": REASONING_MODEL,
+}
 
 
 class AINotConfigured(Exception):
@@ -25,14 +37,20 @@ def _sdk_client():
 
 
 class BudgetedClaude:
-    """Usage: BudgetedClaude(db).create(actor="agent:research", purpose="summarise reviews",
-    max_tokens=2000, messages=[...]). `sdk` is injectable for tests (anything with .messages.create)."""
+    """Usage: BudgetedClaude(db).create(actor="agent:research", task="reporting", purpose="weekly report",
+    max_tokens=2000, messages=[...]). The model comes from the task; callers cannot pick a pricier one.
+    `sdk` is injectable for tests (anything with .messages.create)."""
 
     def __init__(self, db: Session, sdk=None):
         self.db, self._sdk = db, sdk
 
-    def create(self, *, actor: str, purpose: str, **params):
-        params.setdefault("model", DEFAULT_MODEL)
+    def create(self, *, actor: str, task: str, purpose: str, **params):
+        if task not in TASK_MODELS:
+            raise budget.AIRequestRefused(f"unknown task '{task}'; one of {tuple(TASK_MODELS)}")
+        if "model" in params and params["model"] != TASK_MODELS[task]:
+            raise budget.AIRequestRefused(f"task '{task}' uses {TASK_MODELS[task]}; the model is not chosen per call")
+        params["model"] = TASK_MODELS[task]
+        purpose = f"[{task}] {purpose}"
         row = budget.reserve(self.db, actor=actor, purpose=purpose, params=params)   # raises = nothing sent
         try:
             sdk = self._sdk or _sdk_client()

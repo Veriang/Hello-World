@@ -189,8 +189,41 @@ def _refuse(db: Session, actor: str, purpose: str, model: str, est: int, why: st
     db.commit()
 
 
+CONSOLE_KEY = "anthropic_console_limit"
+CONSOLE_METHODS = {
+    "console_spend_limit": "Anthropic Console monthly spend limit set to $20 or less",
+    "prepaid_credits": "prepaid API credits of $20 or less loaded, auto-reload OFF",
+}
+
+
+def console_limit(db: Session) -> dict | None:
+    """The owner's confirmation that an independent second ceiling exists at Anthropic (owner 2026-12-08)."""
+    from app.models import SettingKV
+    row = db.get(SettingKV, CONSOLE_KEY)
+    return row.value if row and row.value.get("confirmed") else None
+
+
+def confirm_console_limit(db: Session, method: str, note: str) -> None:
+    from app.models import SettingKV
+    if method not in CONSOLE_METHODS:
+        raise AIRequestRefused(f"method must be one of {tuple(CONSOLE_METHODS)}")
+    if len(note.strip()) < 10:
+        raise AIRequestRefused("note what you set and where (10+ chars)")
+    val = {"confirmed": True, "method": method, "note": note.strip(), "at": datetime.now(UTC).isoformat()}
+    row = db.get(SettingKV, CONSOLE_KEY)
+    if row:
+        row.value = val
+    else:
+        db.add(SettingKV(key=CONSOLE_KEY, value=val))
+    audit.record(db, "owner", "ai.console_limit", "confirmed", method=method, note=note)
+    db.commit()
+
+
 def reserve(db: Session, *, actor: str, purpose: str, params: dict) -> AIUsage:
     """Reserve the maximum cost of one call, or raise. Nothing is sent to the API if this raises."""
+    if console_limit(db) is None:
+        raise AIRequestRefused("no API calls until you confirm the independent Anthropic-side limit "
+                               "(Settings -> Claude API second limit)")
     if actor != "owner":
         from app.activation import is_active
         if not is_active(db):

@@ -42,11 +42,19 @@ threshold {{ r.threshold or 30 }} <span class="tag sim">{{ r.threshold_status or
 <label>Why is this risk acceptable? (30+ chars)<textarea name="justification" rows="2"></textarea></label><p><button class="ghost">Send to approvals</button></p></form>{% endif %}
 {% endif %}
 {% else %}<p class="warn">No supplier assessment yet. Organic testing is blocked until one is acceptable or you approve an exception.</p>{% endif %}
+<h3>Evidence review (check before approving)</h3>
+<p class="warn">{{ ev_disclaimer }}</p>
+{% if ev_flags %}<p class="bad"><b>Flags for your review:</b></p><ul>{% for x in ev_flags %}<li class="bad">{{ x }}</li>{% endfor %}</ul>
+{% else %}<p class="k">No automated consistency flags. That does not mean the evidence is true: spot-check the sources.</p>{% endif %}
 <h3>Evidence findings (every finding keeps its source)</h3>
-<div class="scroll"><table><tr><th>Item</th><th>Value</th><th>Status</th><th>Scope</th><th>Source</th><th>Accessed</th><th>Exact evidence</th></tr>
+<div class="scroll"><table><tr><th>Item</th><th>Value</th><th>Status</th><th>Scope</th><th>Source</th><th>Accessed</th><th>Exact evidence</th><th>Spot-check</th></tr>
 {% for f in findings|reverse %}{% set spec = ev_items[f.item] %}<tr><td>{{ spec.label }}</td><td>{{ f.value }}</td><td>{{ f.status }}</td><td>{{ f.scope }}</td>
 <td>{% if f.source_url %}<a href="{{ f.source_url }}" rel="noopener noreferrer" target="_blank">{{ f.source_type }}</a>{% else %}{{ f.source_type }}{% endif %}</td>
-<td>{{ f.accessed_on or '' }}</td><td>{{ f.excerpt[:300] }}{% if f.note %}<div class="k">{{ f.note }}</div>{% endif %}</td></tr>{% else %}<tr><td colspan="7">No findings yet.</td></tr>{% endfor %}</table></div>
+<td>{{ f.accessed_on or '' }}</td><td>{{ f.excerpt[:300] }}{% if f.note %}<div class="k">{{ f.note }}</div>{% endif %}</td>
+<td>{% if f.spot_check %}<span class="tag {{ 'ok' if f.spot_check=='passed' else 'sim' }}">{{ f.spot_check|upper }}</span><div class="k">{{ f.spot_check_note }}</div>{% elif f.status in ('verified','inferred') %}
+<form method="post" action="/products/{{ p.id }}/spotcheck"><input type="hidden" name="finding_id" value="{{ f.id }}"><input name="note" placeholder="what the source shows" style="min-width:9rem">
+<button name="result" value="passed" class="ghost">Passed</button><button name="result" value="failed" class="red">Failed</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="8">No findings yet.</td></tr>{% endfor %}</table></div>
+<p class="k">A failed spot-check keeps the original finding, marks it INVALIDATED, makes the supplier INSUFFICIENT until that item is re-documented, and pauses sales if the product was already being tested or sold.</p>
 <p class="k">All findings are kept (latest per item is used). Only verified findings with the right scope count. A CJ policy counts only when CJ is verified (official CJ source) as the seller/fulfiller of this product, the policy is recorded for this product with why it applies, and it was read within {{ policy_days }} days; otherwise it is never treated as the supplier's policy. Numbers must appear in the quoted evidence; placeholders and excerpts that only repeat the value are refused. AI summaries are not sources.</p>
 <form method="post" action="/products/{{ p.id }}/assess"><button class="ghost">Re-assess from findings</button></form>
 <details><summary>Add a finding</summary>

@@ -1,4 +1,4 @@
-# Activation review (final, review version `2026-12-08`)
+# Activation review (final, review version `2026-12-08b`)
 
 The system is **OFF**. It does not activate itself, and nothing in this change activates it.
 
@@ -11,11 +11,21 @@ The money and approval rules below apply **whether the system is on or off**.
 
 **To activate:** go to Settings → System activation, tick all eight items, then press Activate. The audit log records it.
 
-The activation is tied to the review version. This review replaces `2026-12-07b`, so any earlier activation no longer counts. If any rule changes later, the version changes and the system **switches itself off** until you review again. It never switches itself on.
+The activation is tied to the review version. This review replaces `2026-12-08`, so any earlier activation no longer counts. If any rule changes later, the version changes and the system **switches itself off** until you review again. It never switches itself on.
 
 Values marked **(proposed)** are my estimates and need your confirmation. They also appear on the Settings page.
 
-**What changed since `2026-12-07b`:**
+**What changed since `2026-12-08` (your launch decisions):**
+- CJ policy pages count only if read **during this assessment** (same day). If the page can't be opened, record it as unavailable with the reason. Products already in a test are not re-checked; the next reassessment or new product launch re-checks.
+- You spot-check at least 3 findings yourself before the **first** product can be approved.
+- Approval screens show every source link and quote, plus automatic flags for suspicious, inconsistent or unverifiable evidence. The screen states plainly that automated checks do not prove a source is truthful.
+- A failed spot-check invalidates that finding, so the supplier becomes INSUFFICIENT until it is re-documented. If the product was being sold or tested and the failure changes its risk, sales pause.
+- Model tiers: Haiku 5.5 for routine work (research organisation, content planning, scripts, reporting, analytics), Opus 5.5 for supplier-risk and strategic analysis. A task's model can't be overridden. One $20/month ceiling covers all models.
+- No Claude API call is made until you confirm an independent Anthropic-side limit (Settings → Claude API second limit).
+- AI spend is confirmed as coming out of the $500, never the $100 reserve.
+- Phase 2: the products page shows the best 3 candidates, ranked by supplier evidence, then US→US delivery in 7 days or less, then score.
+
+**Changed in `2026-12-08` (since `2026-12-07b`):**
 - thin product history is INSUFFICIENT;
 - each evidence item now has an evidence level;
 - CJ policy counts only when CJ's role is verified;
@@ -144,6 +154,8 @@ Every finding is kept, and the latest one per item is used.
 | Never invent | Verified numbers must appear in the quote. A URL and a non-future access date are required. Placeholders and repeat-only quotes are refused |
 | Inferred is not verified | Shown as LIMITED and never counts |
 | Unverifiable required item | Recorded as unavailable (where searched) → NONE → INSUFFICIENT unless you approve an exception |
+| Your spot-checks | On the product page, mark findings Passed or Failed after opening the source. The first product needs 3 passes. A failure (with what the source really shows) invalidates the finding, makes the supplier INSUFFICIENT and pauses sales if the product was selling or testing |
+| Flags | Shown on the product and approval pages: product orders above store total, more reviews than orders, reviews analysed above reviews, ratings or percentages out of range, a review older than the listing, non-https or non-CJ sources for CJ items, sources older than 180 days, one URL backing many items, required items not verified. Flags are hints. Passing every check doesn't make a source truthful |
 
 **When CJ's official policy counts (your decision).** All four of these must be verified by the code:
 1. **CJ's role for this product:** a `fulfillment_role` finding of `cj_seller_fulfiller`, verified from an official https `cjdropshipping.com` listing, API or policy page. The roles are:
@@ -151,7 +163,7 @@ Every finding is kept, and the latest one per item is used.
    - CJ as marketplace/intermediary;
    - third-party supplier using CJ fulfillment.
 2. **It applies to this product and transaction:** the policy is recorded with scope `product` and a note (at least 30 characters) saying why.
-3. **It is current and official:** read from an official CJ host within **90 days (proposed)**.
+3. **It is current and official:** read from an official CJ host **during this assessment** (same day, your decision). If the page can't be opened, it's recorded as *unavailable* with the reason, and the item doesn't count.
 4. **Exact policy and source recorded:** a quote of at least 40 characters, plus the URL.
 
 When all four hold, it counts as VERIFIED and no exception is needed. Otherwise it is LIMITED, with the reason shown (for example "third-party supplier using CJ fulfillment: CJ's policy is not the supplier's policy"). A CJ policy recorded as the *supplier's* is refused.
@@ -384,4 +396,19 @@ The call is **refused and never sent** if any of these is true:
 
 **Limits of the enforcement:**
 - The check-and-reserve is atomic **within one server process**. Running several processes against one database would need a database-level lock first.
-- Anthropic's own console spend limit is a second, independent ceiling. **You may want to set it to $20 as well.**
+- **Second, independent limit (your decision, required):** calls are refused until you confirm one of these in Settings → Claude API second limit:
+  - **Anthropic Console spend limit** of $20/month or less (Console → Settings → Limits), if your account lets you set that amount;
+  - **prepaid credits** of $20 or less with **auto-reload OFF**, if the console won't take an exact $20 limit. The API then stops when the credits run out.
+
+  The app can't read your console, so this records what you say you set. It doesn't verify it.
+
+**Model tiers** (`TASK_MODELS` in `app/ai/client.py`): every call names a task, and the task picks the model:
+
+| Task | Model |
+|---|---|
+| research organisation, content planning, scripts, reporting, analytics | Haiku 5.5 (cost-effective) |
+| supplier-risk assessment, strategic analysis | Opus 5.5 |
+
+An unknown task or a model override is refused. All tiers share the one $20 ceiling.
+
+**Capital:** AI spend comes out of the $500 starting capital (confirmed), never the $100 refund reserve. Raising $20 needs your approval and a code change.

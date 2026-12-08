@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import audit
-from app.models import Approval, Product, SupplierAssessment, SupplierFinding
+from app.models import Approval, Order, OrganicTest, Product, SupplierAssessment, SupplierFinding
 from app.permissions import Gate
 from app.suppliers import evidence as evmod
 from app.suppliers.risk import SupplierEvidence, assess
@@ -97,6 +97,68 @@ def request_exception(db: Session, assessment_id: int, actor: str, justification
     return db.get(Approval, r.approval_id)
 
 
+def _allows_launch(db: Session, a: SupplierAssessment | None) -> bool:
+    if a is None:
+        return False
+    if a.outcome == "acceptable":
+        return True
+    appr = db.get(Approval, a.exception_approval_id) if a.exception_approval_id else None
+    return bool(appr and appr.status in ("approved", "executed"))
+
+
+def _being_sold_or_tested(db: Session, product_id: int) -> bool:
+    live = db.scalar(select(OrganicTest.id).where(OrganicTest.product_id == product_id,
+                                                  OrganicTest.status.not_in(("red", "parked"))).limit(1))
+    sold = db.scalar(select(Order.id).where(Order.product_id == product_id, Order.is_test.is_(False)).limit(1))
+    return bool(live or sold)
+
+
+def spot_check(db: Session, finding_id: int, passed: bool, note: str, actor: str = "owner",
+               today: date | None = None) -> SupplierAssessment | None:
+    """Owner spot-check of one finding (owner 2026-12-08). A failure keeps the original finding for the record,
+    marks it INVALIDATED, re-assesses (supplier = INSUFFICIENT until the item is re-documented by a newer
+    finding) and pauses sales of the product if it was allowed to sell/test and no longer is."""
+    if actor != "owner":
+        raise SupplierRiskError("only the owner records spot-checks")
+    f = db.get(SupplierFinding, finding_id)
+    if f is None:
+        raise SupplierRiskError("finding not found")
+    note = (note or "").strip()
+    if not passed and len(note) < 15:
+        raise SupplierRiskError("say what the source actually shows / why it failed (15+ chars)")
+    f.spot_check, f.spot_check_note, f.spot_checked_at = ("passed" if passed else "failed"), note, datetime.now(UTC)
+    audit.record(db, "owner", "supplier.spot_check", f.spot_check, finding_id=f.id, product_id=f.product_id,
+                 item=f.item, note=note)
+    if passed:
+        db.commit()
+        return None
+    f.status = "invalidated"
+    product = db.get(Product, f.product_id)
+    before = latest(db, product.id)
+    was_ok = _allows_launch(db, before)
+    db.flush()
+    a = assess_from_findings(db, product, "owner", today)
+    if was_ok and _being_sold_or_tested(db, product.id):
+        from app.customers import complaints as cx
+        cx.pause(db, product, "supplier",
+                 f"spot-check failed on '{evmod.ITEMS[f.item].label}': {note}. Supplier now {a.outcome.upper()}")
+        db.commit()
+    return a
+
+
+FIRST_PRODUCT_SPOT_CHECKS = 3     # findings the owner opens and confirms before the first product
+
+
+def first_product_spot_check_missing(db: Session, product_id: int) -> bool:
+    """Owner rule: the owner spot-checks the evidence before approving the FIRST product."""
+    started = db.scalar(select(OrganicTest.id).limit(1))
+    if started:
+        return False
+    n = len(db.scalars(select(SupplierFinding.id).where(SupplierFinding.product_id == product_id,
+                                                        SupplierFinding.spot_check == "passed")).all())
+    return n < FIRST_PRODUCT_SPOT_CHECKS
+
+
 def uncertainty_text(a: SupplierAssessment) -> str:
     """Plain statement of what is NOT known, shown wherever an exception is requested or decided."""
     r = a.result or {}
@@ -118,6 +180,9 @@ def launch_blocker(db: Session, product_id: int) -> str | None:
     a = latest(db, product_id)
     if a is None:
         return "no supplier risk assessment recorded (products are never inspected physically)"
+    if first_product_spot_check_missing(db, product_id):
+        return ("first product: spot-check the supplier evidence yourself (open the sources, mark at least "
+                f"{FIRST_PRODUCT_SPOT_CHECKS} findings 'spot-check passed') before approving it")
     if a.outcome == "acceptable":
         return None
     if a.exception_approval_id:

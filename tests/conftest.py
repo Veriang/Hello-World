@@ -106,8 +106,13 @@ def add_findings(db, product, overrides=None, drop=(), today=None):
 
 def approve_supplier(db, product, overrides=None, drop=()):
     """Record sourced findings + an assessment (SIMULATED test data)."""
+    from app.models import SupplierFinding
     from app.suppliers.service import assess_from_findings
     add_findings(db, product, overrides, drop)
+    # SIMULATED owner spot-check (the first-product rule needs 3 confirmed findings)
+    for f in db.query(SupplierFinding).filter_by(product_id=product.id).limit(3):
+        f.spot_check = "passed"
+    db.commit()
     return assess_from_findings(db, product, "test")
 
 

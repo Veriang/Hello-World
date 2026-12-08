@@ -18,6 +18,7 @@ uvicorn app.main:app --port 8000                                # migrations run
 Open http://127.0.0.1:8000. Tests: `python -m pytest -q`. Backups: `python scripts/backup.py`.
 
 ## Docs
+- `docs/LAUNCH.md` – launch runbook: activate, connect CJ and Claude, research, test
 - `docs/ARCHITECTURE.md` – system design, stack, data sources, roadmap
 - `docs/BUSINESS_STRUCTURE.md` – US entity / banking / payments / tax comparison
 - `docs/BUDGET.md` – $500 allocation and monthly operating costs

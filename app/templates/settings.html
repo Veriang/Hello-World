@@ -10,6 +10,11 @@ Read <code>docs/ACTIVATION_REVIEW.md</code> (review version {{ review_version }}
 <p>{% if active %}<button name="active" value="0" class="red">Deactivate</button>{% else %}<button name="active" value="1">Activate system</button>{% endif %}</p></form>
 <h2>API connections</h2><div class="scroll"><table>{% for k, v in integrations.items() %}<tr><td>{{ k }}</td><td class="{{ 'ok' if v else 'warn' }}">{{ 'configured' if v else 'not configured' }}</td></tr>{% endfor %}</table></div>
 <p class="k">Keys are read from environment variables only and are never displayed.</p>
+<h2>Claude API second limit (at Anthropic)</h2>
+{% if console %}<p class="ok">Confirmed {{ console.at[:10] }}: {{ console_methods[console.method] }} - {{ console.note }}</p>
+{% else %}<p class="warn">No Claude API call is made until you confirm an independent limit on Anthropic's side, in addition to the $20 limit enforced here.</p>{% endif %}
+<form method="post" action="/settings/ai-console" class="card"><label>What did you set?<select name="method">{% for k, v in console_methods.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+<label>Where / amount (10+ chars)<input name="note" placeholder="e.g. Console > Limits: $20/month on workspace 'dropship'"></label><p><button class="ghost">Confirm second limit</button></p></form>
 <h2>Financial limits</h2><div class="grid"><div class="card"><div class="k">Budget cap</div><div class="v">{{ cap|usd }}</div></div>
 <div class="card"><div class="k">Claude API monthly limit (enforced)</div><div class="v">{{ ai_limit|usd }}</div><div class="k"><a href="/finance">usage</a></div></div></div>
 <h2>Owner kill / scaling / capital rules ({{ rules_version }})</h2>

@@ -33,19 +33,58 @@ def usage(i=1000, o=200, cw=None, cr=None):
     return SimpleNamespace(input_tokens=i, output_tokens=o, cache_creation_input_tokens=cw, cache_read_input_tokens=cr)
 
 
-def call(db, sdk, actor="agent:research", **kw):
-    params = dict(model="claude-opus-5-5", max_tokens=1000, messages=MSG)
+def call(db, sdk, actor="agent:research", task="strategic_analysis", **kw):
+    params = dict(max_tokens=1000, messages=MSG)
     params.update(kw)
-    return BudgetedClaude(db, sdk=sdk).create(actor=actor, purpose="test", **params)
+    return BudgetedClaude(db, sdk=sdk).create(actor=actor, task=task, purpose="test", **params)
+
+
+def console(db):
+    budget.confirm_console_limit(db, "prepaid_credits", "SIMULATED: $20 prepaid, auto-reload off")
 
 
 @pytest.fixture
 def on(db):
     activate(db)
+    console(db)
     return db
 
 
+def test_no_call_until_the_anthropic_side_limit_is_confirmed(db):
+    activate(db)
+    sdk = FakeSDK(usage())
+    with pytest.raises(budget.AIRequestRefused, match="Anthropic-side limit"):
+        call(db, sdk, actor="owner")
+    assert sdk.sent == []
+    with pytest.raises(budget.AIRequestRefused):
+        budget.confirm_console_limit(db, "trust me", "SIMULATED note here")
+    console(db)
+    call(db, sdk, actor="owner")
+    assert len(sdk.sent) == 1
+
+
+def test_routine_tasks_use_the_cost_effective_model_and_cannot_upgrade(on):
+    sdk = FakeSDK(usage())
+    for task in ("research_organization", "content_planning", "scripts", "reporting", "analytics"):
+        call(on, sdk, task=task)
+    assert {k["model"] for k in sdk.sent} == {"claude-haiku-5-5"}
+    call(on, sdk, task="supplier_risk_assessment")
+    assert sdk.sent[-1]["model"] == "claude-opus-5-5"
+    with pytest.raises(budget.AIRequestRefused, match="not chosen per call"):
+        call(on, sdk, task="reporting", model="claude-opus-5-5")
+    with pytest.raises(budget.AIRequestRefused, match="unknown task"):
+        call(on, sdk, task="anything")
+    assert len(sdk.sent) == 6
+
+
+def test_unpriced_model_is_refused_by_the_budget(on):
+    with pytest.raises(budget.AIRequestRefused, match="no price"):
+        budget.reserve(on, actor="agent:x", purpose="p", params=dict(model="claude-unknown-9", max_tokens=10,
+                                                                       messages=MSG))
+
+
 def test_agents_cannot_call_the_api_until_the_owner_activates(db):
+    console(db)
     sdk = FakeSDK(usage())
     with pytest.raises(budget.AIRequestRefused, match="not activated"):
         call(db, sdk)
@@ -113,7 +152,6 @@ def test_ai_spend_counts_inside_the_500_and_respects_the_reserve(on):
 
 
 @pytest.mark.parametrize("kw,msg", [
-    (dict(model="claude-unknown-9"), "no price"),
     (dict(speed="fast"), "enforced price"),
     (dict(max_tokens=64_000), "max_tokens"),
     (dict(tools=[{"type": "web_search_20260318", "name": "web_search"}]), "server tools"),
@@ -165,7 +203,7 @@ def test_no_api_key_means_nothing_is_sent_and_nothing_is_charged(on, monkeypatch
     from app.ai import client as c
     monkeypatch.setattr(c, "get_settings", lambda: SimpleNamespace(anthropic_api_key=""))
     with pytest.raises(AINotConfigured):
-        BudgetedClaude(on).create(actor="agent:x", purpose="t", max_tokens=100, messages=MSG)
+        BudgetedClaude(on).create(actor="agent:x", task="reporting", purpose="t", max_tokens=100, messages=MSG)
     assert on.query(AIUsage).one().actual_micros == 0
 
 
@@ -181,6 +219,7 @@ def test_budgeted_client_is_the_only_path_to_the_api():
 
 def test_finance_page_shows_enforced_limit(owner_client, db):
     activate(db)
+    console(db)
     call(db, FakeSDK(usage()))
     page = owner_client.get("/finance").text
     assert "Claude API spending limit (enforced)" in page and "$20.00" in page and "Recent Claude API calls" in page

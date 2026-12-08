@@ -22,6 +22,7 @@ class Rules:
     min_contribution_margin_pre_ads_pct: Decimal = D("25")
     min_break_even_cpa: Decimal = D("15")         # CONFIRMED by owner 2026-12-06
     max_ship_days: int = 15                       # PROPOSED by Claude - owner to confirm
+    preferred_ship_days: int = 7                  # owner 2026-12-08: prioritise US->US delivery in <= 7 days
     # No money on a product whose score is mostly unbacked by real (non-simulated) evidence
     min_evidence_confidence_to_test: float = 0.6     # PROPOSED - owner to confirm
     # Target CPA default = this share of break-even CPA (leaves 30% of contribution as profit)
@@ -61,7 +62,8 @@ class Rules:
     # 7. Content generation budget (CONFIRMED 2026-12-07): max, not permission; every purchase approved
     content_budget_cap_cents: int = 10_000
     # 8. Claude API (CONFIRMED 2026-12-08): technically enforced monthly ceiling, reserved before every call.
-    #    Config may lower it, never raise it (app/ai/budget.py). Counts inside the $500 (PROPOSED, see below).
+    #    Config may lower it, never raise it (app/ai/budget.py). Inside the $500, never from the $100 reserve
+    #    (CONFIRMED 2026-12-08). Raising it needs the owner's approval (a code change).
     ai_monthly_limit_cents: int = 2_000
     min_extension_reason_chars: int = 30
     # 4. Capital protection (USD cents)
@@ -77,8 +79,6 @@ UNCONFIRMED = MappingProxyType({
     "max_ship_days": "Defines 'acceptable shipping times'",
     "supplier_risk_acceptable_max": "PROVISIONAL, unvalidated: >30 supplier risk points = concerning; weights are estimates",
     "trend_multiplier": "'Significant increase' = latest 20 delivered orders have >= 2 events at >= 2x the earlier rate",
-    "ai_spend_in_capital": "Claude API spend is booked in the ledger and counts against the $500 and the $100 reserve",
-    "policy_current_days": "An official CJ policy page counts as 'current' if read within the last 90 days",
     "min_evidence_confidence_to_test": "Share of judgement criteria backed by real evidence before any test",
     "max_refund_rate_to_scale": "Defines 'acceptable refund rate'",
     "max_complaint_rate_to_scale": "Defines 'acceptable complaint rate'",

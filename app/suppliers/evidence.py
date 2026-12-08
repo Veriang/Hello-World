@@ -26,7 +26,9 @@ CJ official policy counts for refund / return / dispute only when ALL of these a
     = cj_seller_fulfiller, from an official CJ source);
   * the policy finding is recorded with scope `product` and a note saying why it applies to this product
     and transaction;
-  * it was accessed from an official CJ host within POLICY_CURRENT_DAYS;
+  * it was read from an official CJ host DURING THIS ASSESSMENT (same day; owner 2026-12-08). If the page
+    cannot be accessed, record it unavailable with why. Policies are re-checked only when the supplier is
+    reassessed or before a new product launch, not continuously during a test;
   * the exact wording is quoted.
 Otherwise a CJ policy is platform-general context and never stands in for the supplier's policy.
 """
@@ -52,7 +54,7 @@ FULFILLMENT_ROLES = {
 OFFICIAL_CJ_HOST = "cjdropshipping.com"
 
 # minimums MIN_PRODUCT_ORDERS / MIN_PRODUCT_REVIEWS / SMALL_REVIEW_SAMPLE live in risk.py
-POLICY_CURRENT_DAYS = 90         # PROPOSED: an official policy page must have been read within 90 days
+POLICY_CURRENT_DAYS = 0          # owner 2026-12-08: 'current' = re-checked at this assessment (same day)
 MIN_POLICY_EXCERPT = 40          # policies need the actual wording, not a label
 
 PLACEHOLDERS = {"n/a", "na", "n a", "none", "unknown", "not found", "not available", "tbd", "todo", "", "?",
@@ -244,6 +246,8 @@ def _level(key: str, spec: Item, f, latest: dict, today: date) -> tuple[str, str
         return "none", "no finding recorded"
     if f.status == "unavailable":
         return "none", f"unavailable: {f.note}"
+    if f.status == "invalidated":
+        return "none", f"SPOT-CHECK FAILED: {f.spot_check_note}"
     if f.status == "inferred":
         return "limited", "only inferred, not verified"
     if f.source_type == "cj_official_policy" and key in POLICY_ITEMS:
@@ -256,7 +260,8 @@ def _level(key: str, spec: Item, f, latest: dict, today: date) -> tuple[str, str
             return "limited", (f"{FULFILLMENT_ROLES[role.value]}: CJ's policy is not the supplier's policy")
         age = (today - f.accessed_on).days
         if age > POLICY_CURRENT_DAYS:
-            return "limited", f"policy read {age} days ago (> {POLICY_CURRENT_DAYS}); re-check the current version"
+            return "limited", (f"policy read {age} days ago, not during this assessment; re-check the official "
+                               "page now (or record it unavailable with why)")
         return "verified", "official CJ policy; CJ verified as seller/fulfiller of this product"
     if f.scope not in spec.scopes:
         return "limited", f"{f.scope}-level evidence does not cover this item"
@@ -290,6 +295,8 @@ def build_evidence(findings: list, today: date) -> tuple[SupplierEvidence, list[
         f = latest.get(key)
         level, why = _level(key, spec, f, latest, today)
         ev.levels[key] = {"level": level, "why": why, "required": spec.required}
+        if f is not None and f.status == "invalidated":
+            ev.invalidated.append(f"{spec.label}: {f.spot_check_note}")
         table.append(_row(spec, f, level, why))
         if key in INFORMATIONAL:
             continue
@@ -327,3 +334,72 @@ def build_evidence(findings: list, today: date) -> tuple[SupplierEvidence, list[
         ev.negative_quality_reviews = None
         ev.missing_reasons["negative_quality_reviews"] = "count of reviews analysed not verified"
     return ev, table
+
+
+# ---------- consistency flags (owner 2026-12-08) ----------
+DISCLAIMER = ("Automated checks only confirm that a quote is present, contains the recorded number and has a source "
+              "link. They do NOT prove the source says it, that the page is genuine, or that it is true.")
+
+
+def evidence_flags(findings: list, today: date) -> list[str]:
+    """Suspicious, inconsistent or unverifiable evidence, for the owner's review. Flags never pass anything."""
+    latest: dict[str, object] = {}
+    for f in sorted(findings, key=lambda f: f.id):
+        latest[f.item] = f
+    ok = {k: f for k, f in latest.items() if f.status == "verified"}
+    flags: list[str] = []
+
+    def num(k):
+        try:
+            return float(ok[k].value.replace(",", "")) if k in ok else None
+        except ValueError:
+            return None
+
+    def day(k):
+        try:
+            return date.fromisoformat(ok[k].value) if k in ok else None
+        except ValueError:
+            return None
+
+    po, so = num("product_order_count"), num("supplier_total_orders")
+    if po is not None and so is not None and po > so:
+        flags.append(f"product orders ({po:.0f}) exceed the supplier's store-wide total ({so:.0f})")
+    rc, ra, nq, vp = (num("product_review_count"), num("reviews_analyzed"), num("negative_quality_reviews"),
+                      num("verified_purchase_reviews"))
+    if rc is not None and ra is not None and ra > rc:
+        flags.append(f"{ra:.0f} reviews analysed but only {rc:.0f} exist")
+    if ra is not None and nq is not None and nq > ra:
+        flags.append("more negative reviews than reviews analysed")
+    if rc is not None and vp is not None and vp > rc:
+        flags.append("more purchase-indicator reviews than reviews")
+    if rc is not None and po is not None and po > 0 and rc > po:
+        flags.append(f"more reviews ({rc:.0f}) than documented product orders ({po:.0f})")
+    r = num("supplier_rating")
+    if r is not None and not 0 <= r <= 5:
+        flags.append(f"rating {r} outside 0-5")
+    for k in ("response_rate_pct", "on_time_fulfillment_pct"):
+        v = num(k)
+        if v is not None and not 0 <= v <= 100:
+            flags.append(f"{ITEMS[k].label} {v} outside 0-100")
+    ld, lr = day("product_listed_since"), day("latest_review_date")
+    if ld and lr and lr < ld:
+        flags.append("latest review is older than the listing date")
+    for k, f in ok.items():
+        if not f.source_url.startswith("https://"):
+            flags.append(f"{ITEMS[k].label}: source is not https")
+        if f.source_type.startswith("cj_") and not is_official_cj(f.source_url) and f.source_type != "cj_api":
+            flags.append(f"{ITEMS[k].label}: '{f.source_type}' source is not on {OFFICIAL_CJ_HOST}")
+        if f.accessed_on and (today - f.accessed_on).days > 180:
+            flags.append(f"{ITEMS[k].label}: source read {(today - f.accessed_on).days} days ago")
+    urls: dict[str, set] = {}
+    for k, f in ok.items():
+        urls.setdefault(f.source_url, set()).add(f.scope)
+    for u, scopes in urls.items():
+        if {"product", "supplier"} <= scopes and len([1 for f in ok.values() if f.source_url == u]) >= 6:
+            flags.append(f"one page backs 6+ product AND supplier items ({u}) - check it really shows all of them")
+    for k, f in latest.items():
+        if f.status in ("inferred", "unavailable") and ITEMS[k].required:
+            flags.append(f"{ITEMS[k].label}: {f.status} (not verifiable)")
+        if f.status == "invalidated":
+            flags.append(f"{ITEMS[k].label}: SPOT-CHECK FAILED - {f.spot_check_note}")
+    return flags

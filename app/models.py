@@ -305,8 +305,12 @@ class SupplierFinding(Base):
     accessed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     excerpt: Mapped[str] = mapped_column(Text, default="")   # the exact evidence found
     scope: Mapped[str] = mapped_column(String(24))           # product|supplier|platform_general
-    status: Mapped[str] = mapped_column(String(16))          # verified|inferred|unavailable
+    status: Mapped[str] = mapped_column(String(16))          # verified|inferred|unavailable|invalidated
     note: Mapped[str] = mapped_column(Text, default="")
+    # owner spot-check: ''|passed|failed. A failed finding is kept but set to 'invalidated'.
+    spot_check: Mapped[str] = mapped_column(String(8), default="", server_default="")
+    spot_check_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    spot_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class InvestigationFlag(Base):

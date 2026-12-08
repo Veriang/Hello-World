@@ -274,8 +274,9 @@ def test_cj_policy_without_verified_role_or_stale_does_not_count(db):
     a = approve_supplier(db, _p(db), overrides={"refund_policy": _cj_refund(today)})
     assert "role for this product is not verified" in _levels(a)["refund_policy"]["why"]
     old = approve_supplier(db, _p(db, "z"), overrides={"fulfillment_role": ROLE,
-                                                       "refund_policy": _cj_refund(today - timedelta(days=120))})
-    assert old.outcome == "insufficient" and "re-check the current version" in _levels(old)["refund_policy"]["why"]
+                                                       "refund_policy": _cj_refund(today - timedelta(days=1))})
+    # owner 2026-12-08: 'current' = re-checked during THIS assessment; yesterday's reading does not count
+    assert old.outcome == "insufficient" and "not during this assessment" in _levels(old)["refund_policy"]["why"]
 
 
 def test_cj_role_needs_an_official_source_and_policy_needs_applicability_note(db):
