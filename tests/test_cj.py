@@ -55,10 +55,20 @@ def client(fake=None, **kw):
 
 # ---------- safety ----------
 def test_requires_credentials_from_environment(monkeypatch):
+    from app.config import Settings
     monkeypatch.delenv("CJ_ACCESS_TOKEN", raising=False)
     monkeypatch.delenv("CJ_API_KEY", raising=False)
-    with pytest.raises(CJError, match="environment"):
+    monkeypatch.setattr("app.config.get_settings", lambda: Settings(_env_file=None))
+    with pytest.raises(CJError, match=r"\.env"):
         cj.client_from_env()
+
+
+def test_reads_key_from_dotenv_settings(monkeypatch):
+    from app.config import Settings
+    monkeypatch.delenv("CJ_ACCESS_TOKEN", raising=False)
+    monkeypatch.delenv("CJ_API_KEY", raising=False)
+    monkeypatch.setattr("app.config.get_settings", lambda: Settings(_env_file=None, cj_api_key="SIMULATED-KEY"))
+    assert "SIMULATED-KEY" not in repr(cj.client_from_env())
 
 
 @pytest.mark.parametrize("method,path", [("POST", "/shopping/order/createOrderV2"), ("POST", "/shopping/pay/payBalance"),
