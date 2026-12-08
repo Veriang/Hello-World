@@ -66,7 +66,7 @@ class CJClient:
     def __init__(self, *, access_token: str = "", api_key: str = "", transport: httpx.BaseTransport | None = None,
                  sleep=time.sleep, clock=time.monotonic):
         if not (access_token or api_key):
-            raise CJError("no CJ credentials configured (set CJ_ACCESS_TOKEN or CJ_API_KEY in the environment)")
+            raise CJError("no CJ credentials configured (put CJ_API_KEY or CJ_ACCESS_TOKEN in .env)")
         self._token_s = _Secret(access_token)
         self._key_s = _Secret(api_key)
         self._http = httpx.Client(base_url=BASE, transport=transport, timeout=30)
@@ -143,5 +143,10 @@ class CJClient:
 
 
 def client_from_env(**kw) -> CJClient:
+    """Credentials from the environment, else from .env (via settings). Never from arguments or the database."""
     import os
-    return CJClient(access_token=os.environ.get("CJ_ACCESS_TOKEN", ""), api_key=os.environ.get("CJ_API_KEY", ""), **kw)
+
+    from app.config import get_settings
+    st = get_settings()
+    return CJClient(access_token=os.environ.get("CJ_ACCESS_TOKEN") or st.cj_access_token,
+                    api_key=os.environ.get("CJ_API_KEY") or st.cj_api_key, **kw)

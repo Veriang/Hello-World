@@ -1,6 +1,6 @@
 """Run one CJ research pass (read-only; never orders or buys anything).
 
-Credentials are read ONLY from the environment: CJ_ACCESS_TOKEN or CJ_API_KEY.
+Credentials come ONLY from .env or the environment: CJ_API_KEY or CJ_ACCESS_TOKEN.
 Never pass them as arguments (they would end up in shell history).
 
     python scripts/cj_research.py --max-calls 150
