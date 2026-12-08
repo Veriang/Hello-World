@@ -8,7 +8,7 @@ dropshipping business with AI agents behind a backend-enforced approval gate.
 ## Run locally
 
 ```bash
-python3 -m venv .venv && . .venv/bin/activate
+python3.13 -m venv .venv && . .venv/bin/activate   # needs Python 3.12+ (python.org)
 pip install -r requirements.txt
 cp .env.example .env
 python -c "import secrets; print(secrets.token_urlsafe(48))"   # -> SECRET_KEY in .env

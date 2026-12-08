@@ -11,5 +11,5 @@ if len(pw) < 12:
     sys.exit("Too short.")
 if pw != getpass.getpass("Repeat: "):
     sys.exit("Mismatch.")
-print("OWNER_PASSWORD_HASH=" + hash_password(pw).replace("$", "\\$"))
-print("(In .env the $ signs may need no escaping; in a shell export they do.)")
+print("\nCopy this whole line into .env (replace the empty OWNER_PASSWORD_HASH= line):\n")
+print("OWNER_PASSWORD_HASH='" + hash_password(pw) + "'")
