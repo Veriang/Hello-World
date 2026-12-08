@@ -4,7 +4,7 @@ import pytest
 from app.models import Product, ProductScore
 from app.organic import creative
 from app.organic import service as org
-from tests.conftest import approve_supplier, hyp, research_items, strategy_hypotheses
+from tests.conftest import DISCLOSURES, approve_supplier, hyp, research_items, strategy_hypotheses
 
 POST = dict(platforms=["tiktok"], media_source="supplier_footage", license_ref="CJ media permission",
             footage_accuracy_checked=True)
@@ -25,7 +25,7 @@ def t(db):
 def test_no_video_before_research_and_strategy(db, t):
     with pytest.raises(org.OrganicError, match="research brief"):
         org.add_post(db, t.id, hook="Pipes in the way?", **hyp(), **POST)
-    creative.submit_research(db, t.id, research_items(), "agent:content")
+    creative.submit_research(db, t.id, research_items(), "agent:content", DISCLOSURES)
     with pytest.raises(org.OrganicError, match="strategy"):
         org.add_post(db, t.id, hook="Pipes in the way?", **hyp(), **POST)
     creative.submit_strategy(db, t.id, strategy_hypotheses(), "agent:content")
@@ -46,13 +46,45 @@ def test_no_video_before_research_and_strategy(db, t):
 ])
 def test_research_must_be_sourced_and_complete(db, t, mutate, msg):
     with pytest.raises(creative.CreativeError, match=msg):
-        creative.submit_research(db, t.id, mutate(research_items()), "agent:content")
+        creative.submit_research(db, t.id, mutate(research_items()), "agent:content", DISCLOSURES)
+
+
+@pytest.mark.parametrize("mutate,msg", [
+    (lambda it: [dict(it[0], collection_method="scraper")] + it[1:], "never allowed"),
+    (lambda it: [dict(it[0], collection_method="headless browser automation")] + it[1:], "never allowed"),
+    (lambda it: [dict(it[0], collection_method="")] + it[1:], "collection_method must be"),
+    (lambda it: [dict(it[0], collection_method="licensed_tool")] + it[1:], "name the licensed tool"),
+    (lambda it: [dict(it[3], platform="")] + it[1:], "platform"),
+    (lambda it: [dict(it[3], product_or_category="")] + it[1:], "product or category"),
+])
+def test_research_records_how_each_observation_was_collected(db, t, mutate, msg):
+    with pytest.raises(creative.CreativeError, match=msg):
+        creative.submit_research(db, t.id, mutate(research_items()), "agent:content", DISCLOSURES)
+
+
+def test_competitor_comments_optional_but_their_absence_must_be_disclosed(db, t):
+    with pytest.raises(creative.CreativeError, match="disclose"):
+        creative.submit_research(db, t.id, research_items(), "agent:content")
+    with pytest.raises(creative.CreativeError, match="15\\+ chars"):
+        creative.submit_research(db, t.id, research_items(), "agent:content",
+                                 [{"source": "competitor_comment", "reason": "n/a"}])
+    r = creative.submit_research(db, t.id, research_items(), "agent:content", DISCLOSURES)
+    assert creative.missing_sources(r)[0]["source"] == "competitor_comment"
+    # alternative evidence kinds are accepted; with real (legitimately collected) comments no disclosure is needed
+    items = research_items()
+    items[5] = dict(items[5], kind="competitor_comment", collection_method="official_api", platform="youtube")
+    items.append(dict(items[4], kind="forum_post", platform="reddit"))
+    items.append(dict(items[4], kind="listing_question", platform="retailer site"))
+    r2 = creative.submit_research(db, t.id, items, "agent:content")
+    assert r2.disclosures == [] and r2.items[5]["collection_method"] == "official_api"
+    lic = [dict(items[0], collection_method="licensed_tool", tool_name="Example Social Listening (SIMULATED)")]
+    assert creative.submit_research(db, t.id, lic + items[1:], "agent:content").items[0]["tool_name"]
 
 
 def test_strategy_needs_distinct_angles_grounded_in_research(db, t):
     with pytest.raises(creative.CreativeError, match="research brief first"):
         creative.submit_strategy(db, t.id, strategy_hypotheses(), "agent:content")
-    creative.submit_research(db, t.id, research_items(), "agent:content")
+    creative.submit_research(db, t.id, research_items(), "agent:content", DISCLOSURES)
     hs = strategy_hypotheses()
     with pytest.raises(creative.CreativeError, match="3 distinct angles"):
         creative.submit_strategy(db, t.id, hs[:3], "agent:content")
@@ -65,15 +97,15 @@ def test_strategy_needs_distinct_angles_grounded_in_research(db, t):
 
 
 def test_new_research_requires_a_new_strategy(db, t):
-    creative.submit_research(db, t.id, research_items(), "agent:content")
+    creative.submit_research(db, t.id, research_items(), "agent:content", DISCLOSURES)
     creative.submit_strategy(db, t.id, strategy_hypotheses(), "agent:content")
-    creative.submit_research(db, t.id, research_items(), "agent:content")
+    creative.submit_research(db, t.id, research_items(), "agent:content", DISCLOSURES)
     assert not creative.readiness(db, t.id)["ready"]
 
 
 @pytest.fixture
 def ready(db, t):
-    creative.submit_research(db, t.id, research_items(), "agent:content")
+    creative.submit_research(db, t.id, research_items(), "agent:content", DISCLOSURES)
     creative.submit_strategy(db, t.id, strategy_hypotheses(), "agent:content")
     return t
 

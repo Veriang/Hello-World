@@ -41,6 +41,9 @@ ACTIONS = MappingProxyType({
     "issue.flag": Level.AUTOMATIC,
     "store.pause_sales": Level.AUTOMATIC,      # protective: reduces customer risk, never spends
     "recommendation.create": Level.AUTOMATIC,
+    # Claude API calls: automatic ONLY inside the enforced monthly limit (app/ai/budget.py reserves each call's
+    # maximum cost first and refuses anything over the limit, the capital or the reserve)
+    "ai.api_call": Level.AUTOMATIC,
     # Level 2 — owner approval required
     "store.publish_product": Level.APPROVAL_REQUIRED,
     "store.change_price": Level.APPROVAL_REQUIRED,

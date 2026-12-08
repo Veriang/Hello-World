@@ -13,8 +13,13 @@ Outcomes (owner definitions):
 
 Every factor is one of two kinds, shown separately:
   risk         evidence OF a problem (low rating, defect/damage reviews, late fulfillment, slow responses)
-  uncertainty  thin evidence (few orders, short product history, few/old reviews, unavailable items).
+  uncertainty  thin evidence (few orders, few/old reviews, unavailable items).
                Uncertainty is weighted lower: a short history is not the same as a proven defect pattern.
+  context      shown, never scored (listing age: how long a product is listed says nothing about sales)
+
+Thin product history (owner 2026-12-08): fewer than 30 documented orders of THIS product, fewer than 10
+product reviews where reviews exist, or no verifiable product order volume = INSUFFICIENT (limited evidence),
+not CONCERNING. Only a written owner exception, shown with the uncertainty, can let such a product be tested.
 """
 from dataclasses import dataclass, field
 from datetime import date
@@ -22,6 +27,8 @@ from datetime import date
 ACCEPTABLE_MAX = 30          # PROVISIONAL, unvalidated
 VALIDATION_STATUS = "provisional - not validated against customer outcomes"
 SMALL_REVIEW_SAMPLE = 20     # below this, review-based shares are labelled 'small sample'
+MIN_PRODUCT_ORDERS = 30      # owner 2026-12-08: fewer documented orders OF THIS PRODUCT = INSUFFICIENT
+MIN_PRODUCT_REVIEWS = 10     # owner 2026-12-08: where reviews exist, fewer = INSUFFICIENT
 
 NEGATIVE_QUALITY_TOPICS = ("damage", "poor materials", "defect", "not as described")
 
@@ -35,7 +42,7 @@ class SupplierEvidence:
     refund_policy: str = ""
     return_policy: str = ""
     dispute_policy: str = ""
-    months_selling_this_product: float | None = None
+    product_orders: int | None = None              # documented orders of THIS product (never store-wide)
     # Where available (None + note in `unavailable` = explicitly not available)
     product_reviews_count: int | None = None
     latest_review_date: date | None = None
@@ -43,10 +50,17 @@ class SupplierEvidence:
     negative_quality_reviews: int | None = None    # mention damage / poor materials / defects / not as described
     response_rate_pct: float | None = None
     on_time_fulfillment_pct: float | None = None
+    verified_purchase_reviews: int | None = None   # supporting (hierarchy level 2), not scored
+    fulfillment_role: str = ""                     # who sells / fulfils (see evidence.FULFILLMENT_ROLES)
+    listing_age_months: float | None = None        # CONTEXT ONLY - never proof of sales
     unavailable: dict[str, str] = field(default_factory=dict)   # field -> why it could not be obtained
     sources: list[str] = field(default_factory=list)            # where each fact came from (URLs, API)
     # item -> why it is missing (e.g. 'only inferred', 'CJ general policy, not this supplier')
     missing_reasons: dict[str, str] = field(default_factory=dict)
+    # item -> why the evidence exists but is LIMITED (below a minimum, inferred, CJ policy not applicable...)
+    limited: dict[str, str] = field(default_factory=dict)
+    # evidence item key -> {"level": verified|limited|none, "why": ..., "required": bool} (display)
+    levels: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -55,6 +69,7 @@ class RiskResult:
     points: int
     factors: list[dict]
     missing: list[str]
+    limited: list[str] = field(default_factory=list)
     risk_points: int = 0
     uncertainty_points: int = 0
     reasons: list[str] = field(default_factory=list)
@@ -63,17 +78,21 @@ class RiskResult:
         return {"outcome": self.outcome, "points": self.points, "risk_points": self.risk_points,
                 "uncertainty_points": self.uncertainty_points, "threshold": ACCEPTABLE_MAX,
                 "threshold_status": VALIDATION_STATUS, "factors": self.factors, "missing": self.missing,
-                "reasons": self.reasons}
+                "limited": self.limited, "reasons": self.reasons}
 
 
 def assess(e: SupplierEvidence, today: date) -> RiskResult:
     factors: list[dict] = []
-    missing: list[str] = []
+    missing: list[str] = []      # NO evidence
+    limited: list[str] = []      # evidence exists but is not enough to establish reliability
 
     def add(name, kind, pts, evidence, red_flag=False):
         factors.append({"factor": name, "kind": kind, "points": pts, "evidence": evidence, "red_flag": red_flag})
 
     def miss(label, key):
+        if key in e.limited:
+            limited.append(f"{label}: {e.limited[key]}")
+            return
         why = e.missing_reasons.get(key)
         missing.append(f"{label} ({why})" if why else label)
 
@@ -104,13 +123,20 @@ def assess(e: SupplierEvidence, today: date) -> RiskResult:
         else:
             add(label, "risk", 0, text.strip()[:200])
 
-    if e.months_selling_this_product is None:
-        miss("history selling this specific product", "months_selling_this_product")
-    elif e.months_selling_this_product < 3:
-        add("product history", "uncertainty", 5,
-            f"{e.months_selling_this_product} months selling this product (short history = more uncertainty)")
+    if e.product_orders is None:
+        miss("orders of this specific product", "product_orders")
+    elif e.product_orders < MIN_PRODUCT_ORDERS:
+        limited.append(f"orders of this specific product ({e.product_orders} documented, minimum "
+                       f"{MIN_PRODUCT_ORDERS})")
+    elif e.product_orders < 100:
+        add("product orders", "uncertainty", 10, f"{e.product_orders} documented orders of this product (thin)")
+    elif e.product_orders < 300:
+        add("product orders", "uncertainty", 5, f"{e.product_orders} documented orders of this product")
     else:
-        add("product history", "uncertainty", 0, f"{e.months_selling_this_product} months selling this product")
+        add("product orders", "uncertainty", 0, f"{e.product_orders} documented orders of this product")
+
+    if e.listing_age_months is not None:
+        add("listing age", "context", 0, f"listed {e.listing_age_months} months - context only, not sales evidence")
 
     # ---- where available ----
     def unavailable_or_missing(fld, label):
@@ -121,7 +147,13 @@ def assess(e: SupplierEvidence, today: date) -> RiskResult:
             missing.append(f"{label} (or a note on why it is unavailable)" + (f" - {why}" if why else ""))
 
     if e.product_reviews_count is None:
-        unavailable_or_missing("product_reviews_count", "product reviews")
+        if "product_reviews_count" in e.limited:
+            limited.append(f"product reviews ({e.limited['product_reviews_count']})")
+        else:
+            unavailable_or_missing("product_reviews_count", "product reviews")
+    elif e.product_reviews_count < MIN_PRODUCT_REVIEWS:
+        limited.append(f"product reviews ({e.product_reviews_count}, minimum {MIN_PRODUCT_REVIEWS} where reviews "
+                       "are available)")
     else:
         pts = 10 if e.product_reviews_count < 20 else 0
         recency = ""
@@ -132,7 +164,9 @@ def assess(e: SupplierEvidence, today: date) -> RiskResult:
                 pts += 10
         elif e.product_reviews_count:
             recency, pts = ", latest review date unknown", pts + 5
-        add("product reviews", "uncertainty", pts, f"{e.product_reviews_count} reviews{recency}")
+        vp = (f", {e.verified_purchase_reviews} with a purchase indicator"
+              if e.verified_purchase_reviews is not None else "")
+        add("product reviews", "uncertainty", pts, f"{e.product_reviews_count} reviews{recency}{vp}")
 
     if e.reviews_analyzed is None or e.negative_quality_reviews is None:
         unavailable_or_missing("negative_quality_reviews", "negative quality reviews")
@@ -169,9 +203,12 @@ def assess(e: SupplierEvidence, today: date) -> RiskResult:
     points = risk + unc
     flags = [f["factor"] for f in factors if f["red_flag"]]
     reasons: list[str] = []
-    if missing:
+    if missing or limited:
         outcome = "insufficient"
-        reasons.append("required evidence missing or not verified: " + "; ".join(missing))
+        if missing:
+            reasons.append("NO evidence: " + "; ".join(missing))
+        if limited:
+            reasons.append("LIMITED evidence (real but not enough to establish reliability): " + "; ".join(limited))
     elif flags or points > ACCEPTABLE_MAX:
         outcome = "concerning"
         if flags:
@@ -182,4 +219,4 @@ def assess(e: SupplierEvidence, today: date) -> RiskResult:
     else:
         outcome = "acceptable"
         reasons.append(f"all required evidence verified; {points} points <= {ACCEPTABLE_MAX} (provisional)")
-    return RiskResult(outcome, points, factors, missing, risk, unc, reasons)
+    return RiskResult(outcome, points, factors, missing, limited, risk, unc, reasons)

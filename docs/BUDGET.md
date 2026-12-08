@@ -8,7 +8,7 @@ before any money moves.
 |---|---|---|---|
 | Run the dashboard on your own computer | essential (phase 1) | $0 | Good enough until orders exist |
 | Small VPS for 24/7 agents | optional until launch | $5–7 | Only once the daily routine must run unattended |
-| Claude API | essential | $10–20 cap | Hard monthly limit in config (`AI_MONTHLY_LIMIT_CENTS`); cheap model for bulk, stronger model for final analysis |
+| Claude API | essential | ≤ $20 (enforced) | Enforced in code: each call reserves its maximum cost first and is refused past $20/month, the capital or the reserve (`app/ai/budget.py`). Config can only lower it. Booked in the ledger (`ai_api`) |
 | CJdropshipping account + API | essential | $0 | |
 | Shopify Basic | essential at launch only | ~$29–39 | Not before a product is validated; watch for trial promos |
 | Domain | essential at launch | ~$1–2 ($12–20/yr) | |

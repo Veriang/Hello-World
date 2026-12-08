@@ -4,7 +4,7 @@ import pytest
 
 from app.config import get_settings
 from app.models import AuditLog, Product, ProductScore
-from tests.conftest import hyp, research_items, strategy_hypotheses
+from tests.conftest import DISCLOSURES, hyp, research_items, strategy_hypotheses
 
 TOKEN = "cst_test-token"
 
@@ -129,7 +129,7 @@ def test_research_strategy_review_and_learning_endpoints(client, db, monkeypatch
     assert client.get("/api/content/active", headers=h).json()[0]["creative_readiness"]["ready"] is False
     bad = client.post(f"/api/content/organic/{t.id}/research", json={"items": research_items()[:5]}, headers=h)
     assert bad.status_code == 422
-    assert client.post(f"/api/content/organic/{t.id}/research", json={"items": research_items()},
+    assert client.post(f"/api/content/organic/{t.id}/research", json={"items": research_items(), "disclosures": DISCLOSURES},
                        headers=h).status_code == 201
     assert client.post(f"/api/content/organic/{t.id}/strategy", json={"hypotheses": strategy_hypotheses()},
                        headers=h).status_code == 201

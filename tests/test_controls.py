@@ -55,7 +55,7 @@ def test_activation_requires_every_review_item(db):
     assert not is_active(db)
     with pytest.raises(NotActive):
         require_active(db)
-    with pytest.raises(ValueError, match="traffic-quality"):
+    with pytest.raises(ValueError, match="Claude API spending limit"):
         set_active(db, True, list(REVIEW_ITEMS[:-1]))
     set_active(db, True, list(REVIEW_ITEMS), "reviewed with my wife")
     assert is_active(db)

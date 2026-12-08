@@ -162,9 +162,11 @@ def test_complaint_pause_alert_and_owner_resume_via_dashboard(owner_client, db):
         owner_client.post(f"/products/{p.id}/order", data={"external_id": f"#{i}", "amount": "39.99",
                                                             "delivered_at": f"2027-01-0{i}"})
         owner_client.post(f"/products/{p.id}/complaint", data={"category": "damage", "order_external_id": f"#{i}",
-                                                                "description": "torn seam"})
+                                                                "description": "torn seam on arrival",
+                                                                "source_ref": f"email SIM-{i} with photo"})
     page = owner_client.get(f"/products/{p.id}").text
     assert "NEW SALES PAUSED" in page
+    assert "Original complaints (2)" in page and "email SIM-2 with photo" in page
     assert "Quality complaints" in owner_client.get("/").text
     assert "20+ chars" in owner_client.post(f"/products/{p.id}/resume", data={"note": "fine"}).text
     owner_client.post(f"/products/{p.id}/resume", data={"note": "Supplier replaced stitching; verified photos"})

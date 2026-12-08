@@ -25,10 +25,15 @@ fingerprint of its plan; a plan changed after approval cannot be evaluated.
 | Inconclusive → stop and request approval | Reaching the budget without a clear pass ends the test as `inconclusive`; any further spend is a new approval |
 | *(added)* No real money on simulated or unevidenced products | Plan refused if product is simulated, failed knockouts, or evidence confidence < 60% *(proposal — confirm)* |
 
-## Ongoing quality monitoring (owner 2026-12-07, revised)
+## Ongoing quality monitoring (owner 2026-12-07, counting revised 2026-12-08)
 - Any safety complaint → immediate pause + critical alert.
-- 2 quality complaints from different orders within any 20 consecutive delivered orders → pause + alert.
-- 3 quality complaints within any 30 consecutive delivered orders → pause + alert.
+- 2 different orders with quality complaints within any 20 consecutive delivered orders → pause + alert.
+- 3 distinct quality complaints within any 30 consecutive delivered orders → pause + alert.
+  - A distinct complaint is one order + category problem.
+  - Three different problems on one order count 3.
+  - Duplicate reports of the same problem count once.
+  - Splitting one problem across categories (same description) is refused.
+  - Every complaint keeps its original reference for your review.
 - Windows slide over all orders and never reset.
 - A significant increase in refunds, chargebacks or not-as-described complaints → investigation flag (no pause).
 - Pauses are not terminations. You review the evidence and decide whether to resume. There is no automatic
@@ -42,3 +47,16 @@ fingerprint of its plan; a plan changed after approval cannot be evaluated.
 2. One or more purchases, spend ≥ 1.5× target CPA, and actual CPA > break-even CPA → kill.
 
 Target CPA defaults to 70% of break-even CPA, which keeps 30% of contribution as profit.
+
+## Supplier evidence minimums (owner 2026-12-08)
+- At least 30 documented orders of the specific product. Fewer, or unverifiable, means INSUFFICIENT (limited evidence).
+- At least 10 product reviews where reviews exist.
+- Store-wide orders never count as product orders.
+- Listing age is context only.
+- ACCEPTABLE requires every required item VERIFIED.
+- Details: docs/ACTIVATION_REVIEW.md §1, §3.
+
+## Claude API (owner 2026-12-08)
+- $20/month, enforced before every call: the maximum cost is reserved first, and the call is refused if it would pass the limit, the capital or the reserve.
+- It counts inside the $500.
+- Details: docs/ACTIVATION_REVIEW.md §8.

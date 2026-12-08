@@ -24,28 +24,35 @@ Nothing resumes, no supplier is changed and no money is spent automatically.</p>
 <p><span class="tag {{ 'ok' if assessment.outcome=='acceptable' else 'sim' }}">{{ assessment.outcome|upper }}</span>
 {{ assessment.points }} points = {{ r.risk_points }} risk + {{ r.uncertainty_points }} uncertainty ·
 threshold {{ r.threshold or 30 }} <span class="tag sim">{{ r.threshold_status or 'provisional' }}</span> · {{ assessment.supplier_name }} · {{ assessment.assessed_by }} {{ assessment.at.strftime('%Y-%m-%d') }}</p>
-<p class="k">INSUFFICIENT = required evidence missing or unverified · CONCERNING = evidence shows meaningful risk · ACCEPTABLE = meets minimum standards</p>
+<p class="k">INSUFFICIENT = required evidence missing (none) or not enough (limited) · CONCERNING = evidence shows meaningful risk · ACCEPTABLE = every required item VERIFIED and meets minimum standards. Filling every field is not enough.</p>
 <ul>{% for x in r.reasons or [] %}<li>{{ x }}</li>{% endfor %}</ul>
 <div class="scroll"><table><tr><th>Factor</th><th>Kind</th><th>Points</th><th>Evidence</th></tr>
 {% for f in r.factors %}<tr><td>{{ f.factor }}{% if f.red_flag %} <span class="tag sim">red flag</span>{% endif %}</td><td>{{ f.kind or 'risk' }}</td><td>{{ f.points }}</td><td>{{ f.evidence }}</td></tr>{% endfor %}</table></div>
+{% if r.provenance and r.provenance[0].level is defined %}
+<h3>Evidence level per item</h3>
+<div class="scroll"><table><tr><th>Item</th><th>Required</th><th>Level</th><th>Why</th><th>Sales-evidence rank</th></tr>
+{% for e in r.provenance %}<tr><td>{{ e.item }}</td><td>{{ 'yes' if e.required else '' }}</td>
+<td><span class="tag {{ 'ok' if e.level=='verified' else 'sim' }}">{{ e.level|upper }}</span></td><td>{{ e.why }}</td><td class="k">{{ e.hierarchy }}</td></tr>{% endfor %}</table></div>
+<p class="k">VERIFIED = directly supported by a reliable source and meets the minimum · LIMITED = real but insufficient (inferred, below minimum, small sample, wrong scope, CJ policy not shown to apply) · NONE = not found or unverifiable. Minimums: 30 documented orders of THIS product (never the supplier's store total), 10 product reviews where reviews exist. Listing age is context only, never sales.</p>
+{% endif %}
 {% if assessment.outcome != 'acceptable' %}
 {% if exception %}<p>Owner exception <a href="/approvals">#{{ exception.id }}</a>: <b>{{ exception.status }}</b></p>
 {% else %}<form method="post" action="/products/{{ p.id }}/supplier-exception" class="card"><b>Request an owner exception</b>
+<p class="warn">{{ uncertainty }}</p>
 <label>Why is this risk acceptable? (30+ chars)<textarea name="justification" rows="2"></textarea></label><p><button class="ghost">Send to approvals</button></p></form>{% endif %}
 {% endif %}
 {% else %}<p class="warn">No supplier assessment yet. Organic testing is blocked until one is acceptable or you approve an exception.</p>{% endif %}
 <h3>Evidence findings (every finding keeps its source)</h3>
-<div class="scroll"><table><tr><th>Item</th><th>Value</th><th>Status</th><th>Scope</th><th>Source</th><th>Accessed</th><th>Exact evidence</th><th>Counts?</th></tr>
+<div class="scroll"><table><tr><th>Item</th><th>Value</th><th>Status</th><th>Scope</th><th>Source</th><th>Accessed</th><th>Exact evidence</th></tr>
 {% for f in findings|reverse %}{% set spec = ev_items[f.item] %}<tr><td>{{ spec.label }}</td><td>{{ f.value }}</td><td>{{ f.status }}</td><td>{{ f.scope }}</td>
 <td>{% if f.source_url %}<a href="{{ f.source_url }}" rel="noopener noreferrer" target="_blank">{{ f.source_type }}</a>{% else %}{{ f.source_type }}{% endif %}</td>
-<td>{{ f.accessed_on or '' }}</td><td>{{ f.excerpt[:200] }}{% if f.note %}<div class="k">{{ f.note }}</div>{% endif %}</td>
-<td>{{ 'yes' if f.status=='verified' and f.scope in spec.scopes else 'no' }}</td></tr>{% else %}<tr><td colspan="8">No findings yet.</td></tr>{% endfor %}</table></div>
-<p class="k">Only verified findings with the right scope count. A general CJ policy is never treated as this supplier's policy. Numbers must appear in the quoted evidence. AI summaries are not sources.</p>
+<td>{{ f.accessed_on or '' }}</td><td>{{ f.excerpt[:300] }}{% if f.note %}<div class="k">{{ f.note }}</div>{% endif %}</td></tr>{% else %}<tr><td colspan="7">No findings yet.</td></tr>{% endfor %}</table></div>
+<p class="k">All findings are kept (latest per item is used). Only verified findings with the right scope count. A CJ policy counts only when CJ is verified (official CJ source) as the seller/fulfiller of this product, the policy is recorded for this product with why it applies, and it was read within {{ policy_days }} days; otherwise it is never treated as the supplier's policy. Numbers must appear in the quoted evidence; placeholders and excerpts that only repeat the value are refused. AI summaries are not sources.</p>
 <form method="post" action="/products/{{ p.id }}/assess"><button class="ghost">Re-assess from findings</button></form>
 <details><summary>Add a finding</summary>
 <form method="post" action="/products/{{ p.id }}/finding" class="card">
 <div class="row"><label>Item<select name="item">{% for k, it in ev_items.items() %}<option value="{{ k }}">{{ it.label }}{{ ' (required)' if it.required }}</option>{% endfor %}</select></label>
-<label>Value<input name="value"></label><label>Supplier<input name="supplier_name"></label></div>
+<label>Value<input name="value" placeholder="fulfillment role: {{ roles|join(' / ') }}"></label><label>Supplier<input name="supplier_name"></label></div>
 <div class="row"><label>Status<select name="status">{% for x in ev_statuses %}<option>{{ x }}</option>{% endfor %}</select></label>
 <label>Scope<select name="scope">{% for x in ev_scopes %}<option>{{ x }}</option>{% endfor %}</select></label>
 <label>Source type<select name="source_type">{% for x in ev_sources %}<option>{{ x }}</option>{% endfor %}</select></label>
@@ -72,7 +79,9 @@ threshold {{ r.threshold or 30 }} <span class="tag sim">{{ r.threshold_status or
 <h2>Customer risk</h2>
 <div class="grid">{% for k, v in cx.items() %}<div class="card"><div class="k">{{ k.replace('_',' ') }}</div><div class="v">{{ v }}</div></div>{% endfor %}</div>
 <div class="scroll"><table><tr>{% for k in cx_by_cat %}<th>{{ k.replace('_',' ') }}</th>{% endfor %}</tr><tr>{% for k, v in cx_by_cat.items() %}<td>{{ v }}</td>{% endfor %}</tr></table></div>
-<p class="k">Automatic PAUSE (never termination): any safety complaint · 2 quality complaints from different orders within any 20 consecutive delivered orders · 3 quality complaints within any 30. Windows slide over all orders. Only you can resume.</p>
+<p class="k">Automatic PAUSE (never termination): any safety complaint · 2 different orders with quality complaints within any 20 consecutive delivered orders · 3 distinct quality complaints within any 30 (several distinct problems on one order count separately; duplicate reports of the same problem count once; one problem cannot be split across categories). Windows slide over all orders. Only you can resume.</p>
+{% if complaint_log %}<details><summary>Original complaints ({{ complaint_log|length }}) - kept for your review</summary><div class="scroll"><table><tr><th>#</th><th>When</th><th>Order</th><th>Category</th><th>As reported</th><th>Original / evidence</th><th>Counts</th></tr>
+{% for row in complaint_log %}{% set c = row.c %}<tr><td>{{ c.id }}</td><td>{{ c.at.strftime('%Y-%m-%d') }}</td><td>{{ c.order_id or 'unlinked' }}</td><td>{{ c.category.replace('_',' ') }}</td><td>{{ c.description }}</td><td>{{ c.source_ref }}</td><td>{{ 'duplicate - counted once' if row.duplicate else 'yes' }}</td></tr>{% endfor %}</table></div></details>{% endif %}
 {% for fl in flags %}<div class="card"><b class="{{ 'warn' if not fl.resolved_at }}">Investigation: {{ fl.metric.replace('_',' ') }}</b> opened {{ fl.opened_at.strftime('%Y-%m-%d') }} ·
 {{ fl.detail.recent }} in latest {{ fl.detail.recent_orders }} orders (earlier {{ fl.detail.baseline }} in {{ fl.detail.baseline_orders }})
 {% if fl.resolved_at %}<div class="k">Resolved: {{ fl.finding }}</div>{% else %}
@@ -84,7 +93,7 @@ threshold {{ r.threshold or 30 }} <span class="tag sim">{{ r.threshold_status or
 <label>Amount $<input name="amount" inputmode="decimal"></label><label>Delivered<input type="date" name="delivered_at"></label>
 <label><input type="checkbox" name="is_test" style="width:auto"> test order</label></div><p><button class="ghost">Save order</button></p></form>
 <form method="post" action="/products/{{ p.id }}/complaint" class="card"><b>Complaint</b><div class="row"><label>Category<select name="category">{% for c in cx_categories %}<option>{{ c }}</option>{% endfor %}</select></label>
-<label>Order ID<input name="order_external_id"></label></div><label>Description<input name="description" required></label><p><button class="ghost">Save complaint</button></p></form>
+<label>Order ID<input name="order_external_id"></label></div><label>Problem as the customer reported it (one category = one distinct problem)<input name="description" required minlength="10"></label><label>Original complaint / evidence reference (ticket, email id, photo link)<input name="source_ref" required></label><p><button class="ghost">Save complaint</button></p></form>
 <form method="post" action="/products/{{ p.id }}/refund" class="card"><b>Refund (already issued)</b><div class="row"><label>Amount $<input name="amount" inputmode="decimal" required></label><label>Reason<input name="reason"></label></div><p><button class="ghost">Save refund</button></p></form>
 <form method="post" action="/products/{{ p.id }}/chargeback" class="card"><b>Chargeback</b><div class="row"><label>Amount $<input name="amount" inputmode="decimal" required></label><label>Reason<input name="reason"></label></div><p><button class="ghost">Save chargeback</button></p></form>
 </details>

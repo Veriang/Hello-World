@@ -3,6 +3,15 @@
 <div class="grid">{% for k in ['budget_cap','spent','committed','available','revenue_confirmed','pending_payouts','refunds_and_chargebacks','net_profit_confirmed'] %}
 <div class="card"><div class="k">{{ k.replace('_',' ') }}</div><div class="v">{{ fin[k]|usd }}</div></div>{% endfor %}</div>
 <p class="note"><b>Confirmed</b> = money actually moved. <b>Committed</b> = approved by you, not yet spent. <b>Pending payouts</b> are not spendable. Simulated entries are excluded from every total.</p>
+<h2>Claude API spending limit (enforced)</h2>
+<div class="grid"><div class="card"><div class="k">Limit {{ ai.month }}</div><div class="v">${{ '%.2f'|format(ai.limit/1000000) }}</div></div>
+<div class="card"><div class="k">Settled</div><div class="v">${{ '%.4f'|format(ai.settled/1000000) }}</div></div>
+<div class="card"><div class="k">Reserved (in flight)</div><div class="v">${{ '%.4f'|format(ai.reserved/1000000) }}</div></div>
+<div class="card"><div class="k">Remaining</div><div class="v">${{ '%.4f'|format(ai.remaining/1000000) }}</div></div>
+<div class="card"><div class="k">Calls / refused</div><div class="v">{{ ai.calls }} / {{ ai.refused }}</div></div></div>
+<p class="k">Every call reserves its maximum possible cost (input estimate + full max_tokens) BEFORE it is sent; a call that would pass the limit, the available capital or the $100 reserve is refused and never sent. After the call the real cost from the API's usage report is booked (ledger category ai_api, rounded up to the cent). Unknown outcomes keep the full reservation. Prices as of {{ ai_prices_as_of }}: {% for m, p in ai_prices.items() %}{{ m }} ${{ p.input }}/${{ p.output }} per M tokens{{ '; ' if not loop.last }}{% endfor %}.</p>
+{% if ai_calls %}<details><summary>Recent Claude API calls</summary><div class="scroll"><table><tr><th>#</th><th>When</th><th>Actor</th><th>Purpose</th><th>Model</th><th>Status</th><th>Reserved</th><th>Actual</th><th>Tokens in/out</th><th>Note</th></tr>
+{% for c in ai_calls %}<tr><td>{{ c.id }}</td><td>{{ c.at.strftime('%m-%d %H:%M') }}</td><td>{{ c.actor }}</td><td>{{ c.purpose }}</td><td>{{ c.model }}</td><td>{{ c.status }}</td><td>${{ '%.4f'|format(c.estimate_micros/1000000) }}</td><td>{% if c.actual_micros is not none %}${{ '%.4f'|format(c.actual_micros/1000000) }}{% endif %}</td><td>{{ c.input_tokens or '' }}/{{ c.output_tokens or '' }}</td><td>{{ c.note }}</td></tr>{% endfor %}</table></div></details>{% endif %}
 <h2>AI content budget (maximum, not permission)</h2>
 <div class="grid">
 <div class="card"><div class="k">Cap</div><div class="v">{{ cb.cap_cents|usd }}</div></div>

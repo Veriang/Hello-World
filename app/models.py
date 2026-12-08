@@ -233,6 +233,8 @@ class CreativeResearch(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     submitted_by: Mapped[str] = mapped_column(String(64))
     items: Mapped[list] = mapped_column(JSON, default=list)
+    # sources that could not be accessed legitimately, with the reason (e.g. competitor comments)
+    disclosures: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
 
 
 class CreativeStrategy(Base):
@@ -340,6 +342,8 @@ class Complaint(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     category: Mapped[str] = mapped_column(String(24))
     description: Mapped[str] = mapped_column(Text, default="")
+    # where the original complaint and its evidence live (ticket id, email id, photo link) - kept for review
+    source_ref: Mapped[str] = mapped_column(Text, default="", server_default="")
     recorded_by: Mapped[str] = mapped_column(String(64))
 
 
@@ -401,3 +405,25 @@ class ContentUsage(Base):
     videos_generated: Mapped[int] = mapped_column(Integer, default=0)
     note: Mapped[str] = mapped_column(Text, default="")
     reported_by: Mapped[str] = mapped_column(String(64))
+
+
+class AIUsage(Base):
+    """One Claude API call: reserved at its MAXIMUM cost before the call, settled to the real cost after.
+    Amounts in micro-USD (1e-6 $) so tiny calls are not rounded away; the ledger books whole cents, rounded up."""
+    __tablename__ = "ai_usage"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    month: Mapped[str] = mapped_column(String(7), index=True)        # UTC YYYY-MM
+    actor: Mapped[str] = mapped_column(String(64))
+    purpose: Mapped[str] = mapped_column(String(200), default="")
+    model: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16))                  # reserved|settled|refused
+    estimate_micros: Mapped[int] = mapped_column(Integer, default=0)
+    actual_micros: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cache_write_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cache_read_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ledger_id: Mapped[int | None] = mapped_column(ForeignKey("ledger.id", name="fk_ai_usage_ledger_id"),
+                                                  nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")

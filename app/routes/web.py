@@ -49,10 +49,13 @@ def render(request: Request, name: str, **ctx):
         ctx["cx_categories"] = _cx.ALL_CATEGORIES
         ctx["cx_by_cat"] = _cx.by_category(db, pid_)
         ctx["flags"] = _cx.open_flags(db, pid_)
+        ctx["complaint_log"] = _cx.complaint_log(db, pid_)
         from app.suppliers import evidence as _ev
         ctx["ev_items"], ctx["ev_sources"] = _ev.ITEMS, _ev.SOURCE_TYPES
         ctx["ev_scopes"], ctx["ev_statuses"] = _ev.SCOPES, _ev.STATUSES
         ctx["findings"] = _sup.findings(db, pid_)
+        ctx["roles"], ctx["policy_days"] = tuple(_ev.FULFILLMENT_ROLES), _ev.POLICY_CURRENT_DAYS
+        ctx["uncertainty"] = _sup.uncertainty_text(ctx["assessment"]) if ctx["assessment"] else ""
     pending = 0
     if db is not None:
         pending = len(db.scalars(select(Approval.id).where(Approval.status == "pending")).all())
@@ -177,8 +180,13 @@ def finance(request: Request, db: Session = Depends(get_db)):
                            .where(Approval.status == "approved", LedgerEntry.status == "committed",
                                   Approval.action != "ads.launch")).all()
     usage = db.scalars(select(ContentUsage).order_by(ContentUsage.id.desc()).limit(50)).all()
+    from app.ai import budget as ai_budget
+    from app.models import AIUsage
+    ai_calls = db.scalars(select(AIUsage).order_by(AIUsage.id.desc()).limit(30)).all()
     return render(request, "finance.html", db=db, fin=ledger.summary(db), entries=entries,
-                  cb=content_budget.summary(db), open_buys=open_buys, usage=usage, error=request.query_params.get("error"))
+                  cb=content_budget.summary(db), open_buys=open_buys, usage=usage, error=request.query_params.get("error"),
+                  ai=ai_budget.used_micros(db), ai_calls=ai_calls, ai_prices=ai_budget.PRICES,
+                  ai_prices_as_of=ai_budget.PRICES_AS_OF)
 
 
 @router.post("/finance/approval/{aid}/{op}", dependencies=owner)
@@ -205,6 +213,11 @@ def activity(request: Request, db: Session = Depends(get_db)):
     return render(request, "activity.html", db=db, logs=logs, runs=runs)
 
 
+def _ai_limit_cents() -> int:
+    from app.ai.budget import limit_micros
+    return limit_micros() // 10_000
+
+
 @router.get("/settings", response_class=HTMLResponse, dependencies=owner)
 def settings_page(request: Request, db: Session = Depends(get_db)):
     from app.activation import REVIEW_ITEMS, REVIEW_VERSION, is_active
@@ -215,7 +228,7 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
                   active=is_active(db), review_items=REVIEW_ITEMS, review_version=REVIEW_VERSION, activation=act.value if act else {},
                   error=request.query_params.get("error"),
                   actions=sorted(permissions.ACTIONS.items(), key=lambda kv: (kv[1], kv[0])),
-                  cap=ledger.budget_cap_cents(db), ai_limit=s.ai_monthly_limit_cents,
+                  cap=ledger.budget_cap_cents(db), ai_limit=_ai_limit_cents(),
                   rules=RULES.__dict__, rules_version=RULES_VERSION, unconfirmed=UNCONFIRMED)
 
 
@@ -425,7 +438,8 @@ async def product_op(pid: int, op: str, request: Request, db: Session = Depends(
             oid = db.scalar(select(Order.id).where(Order.external_id == ext)) if ext else None
             if ext and oid is None:
                 raise ValueError(f"unknown order {ext}")
-            cx.record_complaint(db, pid, f.get("category", ""), f.get("description", ""), "owner", order_id=oid)
+            cx.record_complaint(db, pid, f.get("category", ""), f.get("description", ""), "owner", order_id=oid,
+                                source_ref=f.get("source_ref", ""))
         elif op == "refund":
             cx.record_refund(db, pid, int(dec(f.get("amount")) * 100), f.get("reason", ""))
         elif op == "chargeback":

@@ -4,7 +4,7 @@ Nothing here is registered by the system. Each account creation is an approval i
 
 | Account / key | Needed for | Stage | Cost | Who must open it | Env var |
 |---|---|---|---|---|---|
-| Anthropic API key | All AI agents | 2 | pay per use, capped | you | `ANTHROPIC_API_KEY` |
+| Anthropic API key | All AI agents | 2 | pay per use, $20/mo enforced in code (also set the console limit) | you | `ANTHROPIC_API_KEY` |
 | CJdropshipping account + API key | Supplier costs, shipping, US stock | 2 | free | business owner (wife) or you as operator | `CJ_ACCESS_TOKEN` (preferred) or `CJ_API_KEY` |
 | IRS EIN | Payments, bank, supplier tax forms | 3 | free | wife | — |
 | Business bank account | Payouts, supplier/ad payments | 3 | $0 target | wife | — |

@@ -70,7 +70,7 @@ def _store(db: Session, product: Product, evidence: SupplierEvidence, actor: str
     db.add(a)
     db.flush()
     audit.record(db, actor, "supplier.assessed", res.outcome, product_id=product.id, assessment_id=a.id,
-                 points=res.points, missing=res.missing)
+                 points=res.points, missing=res.missing, limited=res.limited)
     db.commit()
     return a
 
@@ -87,13 +87,30 @@ def request_exception(db: Session, assessment_id: int, actor: str, justification
     if len(justification.strip()) < 30:
         raise SupplierRiskError("explain why the risk is acceptable (30+ chars)")
     r = Gate(db).check(actor, "supplier.risk_exception", {"assessment_id": a.id},
-                       reason=f"Supplier assessment is {a.outcome} ({a.points} risk points). {justification}",
+                       reason=f"Supplier assessment is {a.outcome.upper()} ({a.points} points). "
+                              f"{uncertainty_text(a)} Owner justification: {justification}",
                        expected_benefit="Allows organic testing of this product",
                        downside_risk="Higher chance of quality complaints, refunds and chargebacks; "
                                      "complaint early-warning rules still apply")
     a.exception_approval_id = r.approval_id
     db.commit()
     return db.get(Approval, r.approval_id)
+
+
+def uncertainty_text(a: SupplierAssessment) -> str:
+    """Plain statement of what is NOT known, shown wherever an exception is requested or decided."""
+    r = a.result or {}
+    parts = []
+    if r.get("missing"):
+        parts.append("NO EVIDENCE for: " + "; ".join(r["missing"]) + ".")
+    if r.get("limited"):
+        parts.append("LIMITED EVIDENCE (real but not enough to establish reliability): "
+                     + "; ".join(r["limited"]) + ".")
+    flags = [f["factor"] for f in r.get("factors", []) if f.get("red_flag")]
+    if flags:
+        parts.append("RED FLAGS: " + ", ".join(flags) + ".")
+    parts.append("Approving accepts this uncertainty; the score threshold is provisional and unvalidated.")
+    return " ".join(parts)
 
 
 def launch_blocker(db: Session, product_id: int) -> str | None:
@@ -108,5 +125,5 @@ def launch_blocker(db: Session, product_id: int) -> str | None:
         if appr and appr.status == "approved":
             return None
         return f"supplier assessment is {a.outcome}; owner exception #{a.exception_approval_id} is {appr.status if appr else 'missing'}"
-    detail = "; missing: " + ", ".join(a.result.get("missing", [])) if a.outcome == "insufficient" else ""
+    detail = ("; " + uncertainty_text(a)) if a.outcome == "insufficient" else ""
     return f"supplier assessment is {a.outcome} ({a.points} risk points){detail} - owner exception required"

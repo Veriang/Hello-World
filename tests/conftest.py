@@ -49,7 +49,8 @@ def owner_client(client):
 
 
 GOOD_SUPPLIER = dict(supplier_name="Test supplier", rating=4.8, total_orders=2500, refund_policy="30-day refund",
-                     return_policy="30-day returns", dispute_policy="platform dispute", months_selling_this_product=12,
+                     return_policy="30-day returns", dispute_policy="platform dispute", product_orders=850,
+                     listing_age_months=12,
                      product_reviews_count=120, reviews_analyzed=50, negative_quality_reviews=1,
                      response_rate_pct=95, on_time_fulfillment_pct=96, sources=["test fixture (SIMULATED)"])
 
@@ -61,6 +62,7 @@ def good_findings(today):
     return {
         "supplier_rating": ("4.8", "Store rating 4.8 out of 5", "supplier", "cj_supplier_profile"),
         "supplier_total_orders": ("2,500", "2,500 orders completed", "supplier", "cj_supplier_profile"),
+        "product_order_count": ("850", "850 orders of this item", "product", "cj_product_listing"),
         "refund_policy": ("Full refund if damaged", "This seller refunds in full if the item arrives damaged",
                           "supplier", "cj_supplier_profile"),
         "return_policy": ("30-day returns", "This seller accepts returns within 30 days", "supplier",
@@ -80,7 +82,8 @@ def good_findings(today):
 
 
 def add_findings(db, product, overrides=None, drop=(), today=None):
-    """SIMULATED sourced findings for tests. overrides: item -> (value, excerpt[, scope, source_type, status])."""
+    """SIMULATED sourced findings for tests.
+    overrides: item -> (value, excerpt[, scope, source_type, status, url, accessed_on, note])."""
     from datetime import UTC, datetime
 
     from app.suppliers.service import record_finding
@@ -93,8 +96,11 @@ def add_findings(db, product, overrides=None, drop=(), today=None):
             continue
         value, excerpt, scope, stype = v[:4]
         status = v[4] if len(v) > 4 else "verified"
-        record_finding(db, product, item=item, value=value, source_url=URL, source_type=stype, accessed_on=today,
-                       excerpt=excerpt, scope=scope, status=status, note="test fixture - SIMULATED data",
+        url = v[5] if len(v) > 5 else URL
+        accessed = v[6] if len(v) > 6 else today
+        note = v[7] if len(v) > 7 else "test fixture - SIMULATED data"
+        record_finding(db, product, item=item, value=value, source_url=url, source_type=stype, accessed_on=accessed,
+                       excerpt=excerpt, scope=scope, status=status, note=note,
                        supplier_name="Test supplier", actor="test", today=today)
 
 
@@ -111,12 +117,14 @@ def research_items():
     it = []
     for i, kind in enumerate(("same_product_video", "similar_product_video", "hook_pattern")):
         it.append({"section": "competitor_content", "kind": kind, "source_url": f"https://video.test/{i}",
-                   "accessed_on": d, "source_type": "competitor_video",
+                   "accessed_on": d, "source_type": "competitor_video", "platform": "tiktok",
+                   "collection_method": "manual_permitted", "product_or_category": "under-sink organizer",
                    "observation": f"Competitor video {i} opens on a messy cabinet, 40k views",
                    "their_hook": "Stop living with a messy sink cabinet" if i == 0 else ""})
     for kind in ("negative_review", "pre_purchase_question", "purchase_hesitation"):
         it.append({"section": "customer_language", "kind": kind, "source_url": "https://reviews.test/x",
-                   "accessed_on": d, "source_type": "product_reviews",
+                   "accessed_on": d, "source_type": "product_reviews", "platform": "retailer site",
+                   "collection_method": "manual_permitted", "product_or_category": "under-sink organizer",
                    "observation": f"Customers say: {kind} about fitting around pipes", "quote": "will it fit my pipes?"})
     for kind in ("problem_solved", "unexpected_use", "functional_demo"):
         it.append({"section": "use_cases", "kind": kind, "source_url": "https://listing.test/p", "accessed_on": d,
@@ -140,9 +148,13 @@ def strategy_hypotheses():
              "emotion": "relief", "cta": "tap the link", "evidence": [4, 9]} for k, (a, h) in HYPS.items()]
 
 
+DISCLOSURES = [{"source": "competitor_comment",
+                "reason": "no official API access or licensed tool yet; comments not collected (SIMULATED)"}]
+
+
 def ready_creative(db, test_id):
     from app.organic import creative
-    creative.submit_research(db, test_id, research_items(), "test")
+    creative.submit_research(db, test_id, research_items(), "test", DISCLOSURES)
     creative.submit_strategy(db, test_id, strategy_hypotheses(), "test")
 
 

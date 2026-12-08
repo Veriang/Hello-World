@@ -8,7 +8,7 @@ from app.models import SettingKV
 KEY = "system_active"
 # Bump whenever the reviewed rules change: an activation for an older version no longer counts,
 # so the owner must review again (the system switches itself OFF, never on).
-REVIEW_VERSION = "2026-12-07b"
+REVIEW_VERSION = "2026-12-08"
 
 REVIEW_ITEMS = (
     "supplier scoring and evidence rules",
@@ -18,6 +18,7 @@ REVIEW_ITEMS = (
     "content access permissions",
     "spending and approval restrictions",
     "traffic-quality and PARKED rules",
+    "Claude API spending limit (enforced)",
 )
 
 

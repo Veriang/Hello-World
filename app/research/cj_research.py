@@ -105,7 +105,11 @@ def _record_findings(db: Session, prod: Product, p: dict, pid: str, rv: dict | N
         record_finding(db, prod, item="product_listed_since", value=d, status="verified",
                        source_url=f"{BASE}/product/listV2?keyWord=&pid={pid}",
                        excerpt=f"listV2 product {pid}: createAt={created} ({d})",
-                       note="CJ listing creation date: proves how long the product is listed, not sales volume", **base)
+                       note="CJ listing creation date: listing age only - never proof of sales volume", **base)
+    record_finding(db, prod, item="product_order_count", status="unavailable",
+                   note="the read-only CJ API endpoints used here return no order count for this product; it must "
+                        "be documented from the product listing or the supplier (never estimated from listing age)",
+                   **base)
     if rv is None:
         return
     url = f"{BASE}/product/productComments?pid={pid}"

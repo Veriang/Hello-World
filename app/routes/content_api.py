@@ -63,7 +63,12 @@ def active(db: Session = Depends(get_db)):
                       "same hook + angle = repeat (not counted)", "no unverifiable or misleading claims",
                       "research brief + strategy before the first video; every video names its hypothesis",
                       "study competitors for patterns only: never copy their videos, scripts or branding",
-                      "AI summaries are not sources: cite what was actually observed (URL + date)"],
+                      "AI summaries are not sources: cite what was actually observed (URL + date)",
+                      "collect via official APIs, licensed tools that permit it, or permitted manual reading "
+                      "only: never scrape, automate browsers against terms, bypass access controls or evade "
+                      "rate limits; record platform, URL, date, product/category and collection method",
+                      "competitor comments are optional: if not legitimately accessible, use reviews, forums, "
+                      "search trends, listing questions instead and disclose the missing source"],
         })
     return out
 
@@ -157,7 +162,12 @@ def usage(body: UsageIn, db: Session = Depends(get_db)):
 # ---------- creative research, strategy, learning ----------
 class ResearchIn(BaseModel):
     items: list[dict] = Field(description="[{section, kind, observation, source_url, accessed_on, source_type, "
-                                          "quote?, their_hook?, derived_from?}]")
+                                          "platform, collection_method (official_api|licensed_tool|"
+                                          "manual_permitted), tool_name?, product_or_category, quote?, "
+                                          "their_hook?, derived_from?}]")
+    disclosures: list[dict] = Field(default_factory=list,
+                                    description="[{source, reason}] sources that could not be accessed "
+                                                "legitimately (required when no competitor comments)")
 
 
 class StrategyIn(BaseModel):
@@ -173,10 +183,10 @@ class ReviewIn(BaseModel):
 @router.post("/organic/{tid}/research", dependencies=auth, status_code=201)
 def research(tid: int, body: ResearchIn, db: Session = Depends(get_db)):
     try:
-        r = creative.submit_research(db, tid, body.items, ACTOR)
+        r = creative.submit_research(db, tid, body.items, ACTOR, body.disclosures)
     except creative.CreativeError as e:
         raise HTTPException(422, str(e)) from e
-    return {"research_id": r.id, "items": len(r.items)}
+    return {"research_id": r.id, "items": len(r.items), "missing_sources": r.disclosures}
 
 
 @router.post("/organic/{tid}/strategy", dependencies=auth, status_code=201)
@@ -192,7 +202,7 @@ def strategy(tid: int, body: StrategyIn, db: Session = Depends(get_db)):
 def creative_state(tid: int, db: Session = Depends(get_db)):
     r, s = creative.latest_research(db, tid), creative.latest_strategy(db, tid)
     return {"readiness": creative.readiness(db, tid), "research": r.items if r else None,
-            "strategy": s.hypotheses if s else None}
+            "missing_sources": creative.missing_sources(r), "strategy": s.hypotheses if s else None}
 
 
 @router.post("/posts/{post_id}/review", dependencies=auth)

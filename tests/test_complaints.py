@@ -25,8 +25,9 @@ def _setup(db, delivered=40):
     return p, orders
 
 
-def q(db, p, o, cat="damage"):
-    return cx.record_complaint(db, p.id, cat, "test complaint", "agent:customer_service", o.id if o else None)
+def q(db, p, o, cat="damage", desc=None):
+    return cx.record_complaint(db, p.id, cat, desc or f"customer reports a {cat} problem", "agent:customer_service",
+                               o.id if o else None, source_ref="ticket SIM-1 (SIMULATED)")
 
 
 # ---------- safety ----------
@@ -209,3 +210,53 @@ def test_unknown_category_and_foreign_order_rejected(db):
         cx.record_complaint(db, p.id, "meh", "x", "owner")
     with pytest.raises(cx.ComplaintError):
         cx.record_complaint(db, other.id, "damage", "x", "owner", o[0].id)
+
+
+# ---------- counting rules (owner 2026-12-08) ----------
+def test_owner_example_three_distinct_problems_on_one_order_count_as_three(db):
+    p, o = _setup(db)
+    q(db, p, o[3], "damage", "box crushed, lid cracked")
+    q(db, p, o[3], "poor_materials", "plastic feels thin and bends")
+    assert cx.can_sell(db, p.id)                      # one order: the 2-in-20 rule needs 2 different orders
+    q(db, p, o[3], "appearance_mismatch", "colour is grey, listing shows white")
+    st = cx.sales_state(db, p.id)
+    assert not cx.can_sell(db, p.id) and "3 distinct quality complaints within 30" in st.reason
+
+
+def test_duplicate_reports_of_the_same_problem_count_once(db):
+    p, o = _setup(db)
+    q(db, p, o[3], "damage", "box crushed, lid cracked")
+    q(db, p, o[3], "damage", "customer wrote again: lid is cracked")
+    q(db, p, o[3], "damage", "third email about the cracked lid")
+    q(db, p, o[3], "poor_materials", "plastic feels thin and bends")
+    assert cx.can_sell(db, p.id)                      # 2 distinct problems, not 4
+    log = cx.complaint_log(db, p.id)
+    assert len(log) == 4 and sum(r["duplicate"] for r in log) == 2   # originals all kept for review
+
+
+def test_one_complaint_cannot_be_split_into_several_categories(db):
+    p, o = _setup(db)
+    q(db, p, o[3], "damage", "Arrived broken and cheap looking")
+    with pytest.raises(cx.ComplaintError, match="cannot be split"):
+        q(db, p, o[3], "poor_materials", "arrived broken and cheap-looking")
+    with pytest.raises(cx.ComplaintError, match="cannot be split"):
+        q(db, p, o[3], "appearance_mismatch", "ARRIVED BROKEN AND CHEAP LOOKING!")
+    assert len(cx.complaint_log(db, p.id)) == 1
+
+
+def test_unlinked_complaints_each_count_once(db):
+    p, o = _setup(db)
+    q(db, p, None, "damage", "email: arrived damaged, no order number")
+    q(db, p, None, "damage", "another customer: arrived damaged")
+    assert not cx.can_sell(db, p.id)                  # two separate unlinked = two orders (conservative)
+
+
+def test_complaint_needs_description_and_original_reference(db):
+    p, o = _setup(db)
+    with pytest.raises(cx.ComplaintError, match="10\\+ chars"):
+        cx.record_complaint(db, p.id, "damage", "broken", "owner", o[0].id, source_ref="ticket 9")
+    with pytest.raises(cx.ComplaintError, match="original complaint"):
+        cx.record_complaint(db, p.id, "damage", "arrived broken in two", "owner", o[0].id, source_ref="")
+    c = cx.record_complaint(db, p.id, "damage", "arrived broken in two", "owner", o[0].id,
+                            source_ref="email 2027-01-02 with photo")
+    assert c.source_ref == "email 2027-01-02 with photo"

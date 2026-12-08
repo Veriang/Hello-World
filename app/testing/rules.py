@@ -60,6 +60,9 @@ class Rules:
     trend_min_baseline_orders: int = 20           # PROPOSED: below this, any 2 events in the recent window flag
     # 7. Content generation budget (CONFIRMED 2026-12-07): max, not permission; every purchase approved
     content_budget_cap_cents: int = 10_000
+    # 8. Claude API (CONFIRMED 2026-12-08): technically enforced monthly ceiling, reserved before every call.
+    #    Config may lower it, never raise it (app/ai/budget.py). Counts inside the $500 (PROPOSED, see below).
+    ai_monthly_limit_cents: int = 2_000
     min_extension_reason_chars: int = 30
     # 4. Capital protection (USD cents)
     max_total_experimental_ads_cents: int = 15_000
@@ -74,6 +77,8 @@ UNCONFIRMED = MappingProxyType({
     "max_ship_days": "Defines 'acceptable shipping times'",
     "supplier_risk_acceptable_max": "PROVISIONAL, unvalidated: >30 supplier risk points = concerning; weights are estimates",
     "trend_multiplier": "'Significant increase' = latest 20 delivered orders have >= 2 events at >= 2x the earlier rate",
+    "ai_spend_in_capital": "Claude API spend is booked in the ledger and counts against the $500 and the $100 reserve",
+    "policy_current_days": "An official CJ policy page counts as 'current' if read within the last 90 days",
     "min_evidence_confidence_to_test": "Share of judgement criteria backed by real evidence before any test",
     "max_refund_rate_to_scale": "Defines 'acceptable refund rate'",
     "max_complaint_rate_to_scale": "Defines 'acceptable complaint rate'",

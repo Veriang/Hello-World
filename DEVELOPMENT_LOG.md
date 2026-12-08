@@ -1,5 +1,44 @@
 # Development log
 
+## 2026-12-08: Evidence levels, product sales evidence, complaint counting, enforced Claude API limit ✅
+- **Supplier evidence:**
+  - new required item `product_order_count` (product scope only), with a minimum of 30. Fewer or unverifiable means INSUFFICIENT (limited);
+  - product reviews: minimum 10 where reviews exist;
+  - store-wide totals are refused or flagged as product orders;
+  - the listing date is now context only (0 points, "never proof of sales");
+  - each finding shows its sales-evidence hierarchy rank.
+- **Evidence levels** (verified / limited / none) per item. ACCEPTABLE requires every required item VERIFIED.
+  Fill-in guards: placeholders, repeat-only quotes, short policy quotes and future dates are refused.
+- **CJ policy:** counts only when all of these hold:
+  - a `fulfillment_role` of `cj_seller_fulfiller` is verified from an official CJ https source;
+  - the policy is recorded for the product, with why it applies;
+  - it was read within 90 days (proposed);
+  - it is quoted.
+
+  Otherwise it is LIMITED, with the reason.
+- **Exceptions** now carry an explicit uncertainty statement (no evidence / limited evidence / red flags).
+- **Complaints:**
+  - the 3-in-30 rule counts distinct (order, category) problems;
+  - duplicates count once;
+  - splitting one problem across categories is refused;
+  - each complaint needs a description and a reference to the original;
+  - the originals are listed for review.
+- **Creative research:** each sourced observation records platform, collection method (official API /
+  licensed tool / permitted manual) and product or category. Scraping and automation methods are refused.
+  New customer-language kinds were added. Missing sources are disclosed, and a disclosure is required when
+  there are no competitor comments.
+- **Claude API limit enforced** (`app/ai/`):
+  - the budgeted client is the only path to the API (static test);
+  - the maximum cost is reserved before each call; past $20/month, the capital or the reserve the call is refused unsent;
+  - after the call it is settled from `usage`; an unknown outcome is charged in full;
+  - spend is booked in the ledger;
+  - unpriced features are refused;
+  - SDK retries are off.
+- Migration 0007 (ai_usage table, complaints.source_ref, creative_research.disclosures), tested upgrade →
+  downgrade → upgrade → check.
+- Activation review version `2026-12-08` (8 items). Earlier activations no longer count. **The system was not activated.**
+- 260 tests pass.
+
 ## 2026-12-07 (b) — Sourced supplier evidence, rolling quality monitoring, creative research ✅
 - Supplier evidence is now a findings store, with these rules:
   - each finding has URL, access date, exact quote, scope and verified/inferred/unavailable status;

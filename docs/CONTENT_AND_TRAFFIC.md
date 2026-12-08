@@ -59,7 +59,14 @@ All endpoints answer 423 until the owner activates the system. Videos showing th
 footage need `footage_accuracy_checked: true`; add `concept` to describe the story.
 
 Recommended loop for your system:
-1. Research competitors, customer language, use cases and positioning, with sources.
+1. Research competitors, customer language, use cases and positioning, with sources. Each observation records:
+   - the platform, URL and date;
+   - the product or category;
+   - the collection method (`official_api`, `licensed_tool` with its name, or `manual_permitted`).
+
+   Never scrape, automate browsers against terms, bypass access controls or evade rate limits.
+   Competitor comments are optional. If they can't be accessed legitimately, use reviews, forums, search
+   trends or listing questions instead, and list the missing source in `disclosures` with the reason.
 2. Submit the research brief, then a strategy of hypotheses.
 3. For each video, pick a hypothesis, write an original hook, log the video and publish it with the returned
    tracking link.
