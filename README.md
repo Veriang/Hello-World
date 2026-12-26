@@ -6,14 +6,26 @@ I'm sending cookies to the alliens. JK
 
 ## autoinvest (simulation only)
 
-Splits new cash in a personal account between the funds you choose. It uses a
-fake broker with made-up prices, so no real money moves.
+A personal investing app: set a monthly amount and a mix, and each deposit is
+split between an S&P 500 fund and a bond fund. Prices are made up and no real
+money moves. It needs Python 3.9 or newer and nothing else.
+
+```bash
+python3 -m autoinvest.web
+```
+
+Then open http://localhost:8000. Your practice account is saved in
+`paper-data/`, which git ignores because this repository is public.
+
+Run the tests with `python3 -m pytest` (needs pytest).
+
+There is also a command-line projection using your own funds:
 
 ```bash
 cp config.example.json config.json   # then set "funds"; shares must add up to 1
 python3 -m autoinvest --monthly 50 --years 18
-python3 -m pytest
 ```
 
-It stops and buys nothing new if cash exceeds `max_per_run`, an order is
-rejected or still open, or another run is in progress.
+Each order is logged before it is sent, so an interrupted run never buys twice.
+Buying stops if an order is rejected or still open, or if there is more cash
+than the safety limit.
