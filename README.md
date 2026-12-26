@@ -7,8 +7,12 @@ I'm sending cookies to the alliens. JK
 ## autoinvest (simulation only)
 
 A personal investing app: set a monthly amount and a mix, and each deposit is
-split between an S&P 500 fund and a bond fund. Prices are made up and no real
-money moves. It needs Python 3.9 or newer and nothing else.
+split between an S&P 500 fund (SPYM) and a bond fund (BND). No real money
+moves. It needs Python 3.9 or newer and nothing else.
+
+- **Real prices** follows the calendar using closing prices from Yahoo
+  Finance's unofficial feed. You can start in the past to replay real history.
+- **Made-up prices** lets you skip ahead and crash the market.
 
 ```bash
 python3 -m autoinvest.web

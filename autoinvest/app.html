@@ -25,6 +25,7 @@ button.main{background:var(--action);border-color:var(--action);color:var(--on)}
 #error{grid-column:1/-1;border-color:var(--bad);color:var(--bad)}
 table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:9px 0;border-top:1px solid var(--line);text-align:left;font-weight:400}
 td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}thead th{border:0;color:var(--soft);font-size:14px}
+nav{grid-column:1/-1;display:flex;gap:8px}nav button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--card)}
 .scroll{max-height:380px;overflow:auto}
 .legend{display:flex;gap:18px;font-size:14px;color:var(--soft);margin:18px 0 6px}.key{display:inline-block;width:16px;height:2px;vertical-align:middle;margin-right:6px}
 #plot{position:relative}svg{display:block;width:100%;height:240px;touch-action:pan-y}svg text{fill:var(--soft);font-size:12px}
@@ -33,19 +34,22 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}t
 </style>
 </head>
 <body>
-<div class="sim">Practice mode. Prices are made up and no real money moves.</div>
+<div class="sim" id="banner"></div>
 <main>
+  <nav aria-label="Prices"><button data-mode="real">Real prices</button><button data-mode="practice">Made-up prices</button></nav>
   <section id="error" role="alert" hidden></section>
   <div class="col">
     <section>
       <h1>Your balance <span id="day"></span></h1>
       <div class="big" id="value"></div>
       <p id="gain" class="soft"></p>
+      <p id="worst" class="soft" hidden></p>
       <div id="chart" hidden>
         <div class="legend"><span><i class="key" style="background:var(--s1)"></i>Balance</span><span><i class="key" style="background:var(--s2)"></i>What you put in</span></div>
         <div id="plot"><svg id="svg" role="img" aria-label="Balance compared with what you put in, over time. The History table lists every deposit."></svg><div id="tip" hidden></div></div>
       </div>
-      <p id="empty" class="soft">Set your monthly plan, then move ahead a month to see your first deposit invested.</p>
+      <p id="empty" class="soft"></p>
+      <p id="source" class="soft" hidden></p>
     </section>
     <section><h2>What you own</h2><table><tbody id="holdings"></tbody></table></section>
     <section><h2>History</h2><div class="scroll" tabindex="0" aria-label="History"><table><tbody id="history"></tbody></table></div></section>
@@ -59,12 +63,15 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}t
         <label>Mix<select id="mix">
           <option value="100">100% stocks</option><option value="80">80% stocks, 20% bonds</option><option value="60">60% stocks, 40% bonds</option>
         </select></label>
+        <label id="startbox">Start<select id="start">
+          <option value="0">Now</option><option value="1">1 year ago</option><option value="3">3 years ago</option><option value="5">5 years ago</option><option value="10">10 years ago</option><option value="2007">October 2007, just before the crash</option>
+        </select></label>
         <p class="soft">A new mix applies to future deposits. Nothing you own is sold.</p>
         <div class="row"><button class="main">Save plan</button></div>
       </form>
       <div class="row" id="controls" style="margin-top:10px"><button id="skip"></button><button id="pause"></button></div>
     </section>
-    <section class="live">
+    <section class="live made">
       <h2>Practice</h2>
       <div class="row"><button class="main" id="month">Next month</button><button id="year">Next year</button></div>
       <p class="soft" style="margin-top:12px">Curious how a crash feels? This halves your stock fund.</p>
@@ -87,7 +94,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}t
 const $ = id => document.getElementById(id);
 const usd = n => n.toLocaleString('en-US', {style: 'currency', currency: 'USD'});
 const when = (d, day = true) => new Date(d + 'T12:00').toLocaleDateString('en-US', {month: 'short', year: 'numeric', ...(day && {day: 'numeric'})});
-let S, busy = false;
+let S, busy = false, mode = localStorage.getItem('mode') === 'practice' ? 'practice' : 'real';
 
 function rows(body, list, none) {
   body.replaceChildren(...(list.length ? list : [[none, '']]).map(cells => {
@@ -111,9 +118,9 @@ function future() {
 }
 
 function draw() {
-  const C = S.chart, svg = $('svg'), many = C.length > 1;
+  const C = S.chart, svg = $('svg'), many = C.length > 1 && S.put_in > 0;
   $('chart').hidden = !many; $('empty').hidden = many; $('tip').hidden = true;
-  if (!many) { $('empty').textContent = S.monthly ? 'Move ahead a couple of months to see your chart.' : 'Set your monthly plan, then move ahead a month to see your first deposit invested.'; return; }
+  if (!many) { $('empty').textContent = S.mode === 'real' ? (S.monthly ? 'Your chart starts after your first deposit.' : 'Start now, or in the past to see how your plan would really have done.') : S.monthly ? 'Move ahead a couple of months to see your chart.' : 'Set your monthly plan, then move ahead a month to see your first deposit invested.'; return; }
   const W = svg.clientWidth, H = 240, L = 58, R = 10, T = 10, B = 26;
   const max = Math.max(...C.flatMap(p => [p.value, p.put_in])), pow = 10 ** Math.floor(Math.log10(max / 3));
   const step = [1, 2, 5, 10].map(k => k * pow).find(s => s * 4 >= max), top = Math.ceil(max / step) * step;
@@ -135,12 +142,20 @@ function draw() {
 }
 
 function show(form) {
-  const ready = !!S.monthly, gain = S.value - S.put_in;
+  const ready = !!S.monthly, gain = S.value - S.put_in, real = S.mode === 'real';
+  $('banner').textContent = real ? 'Practice money, real prices. Nothing is actually bought.' : 'Practice mode. Prices are made up and no real money moves.';
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === S.mode));
+  const low = S.chart.reduce((a, p) => p.value - p.put_in < a.value - a.put_in ? p : a, {value: 0, put_in: 0});
+  $('worst').hidden = !low.day;
+  if (low.day) $('worst').textContent = `Worst point: ${usd(low.put_in - low.value)} below what you\u2019d put in (${when(low.day)})`;
+  $('source').hidden = !real || !ready;
+  $('source').textContent = (S.note ? S.note + ' ' : '') + 'Closing prices from Yahoo Finance. Dividends are reinvested.';
+  $('startbox').hidden = !real || ready;
   $('day').textContent = 'on ' + when(S.day);
   $('value').textContent = usd(S.value);
   $('gain').textContent = S.put_in ? `${usd(S.put_in)} put in, ${gain < 0 ? 'down' : 'up'} ${usd(Math.abs(gain))} (${Math.abs(gain / S.put_in * 100).toFixed(1)}%)` : 'Nothing invested yet';
   $('next').textContent = !ready ? 'Choose an amount and a mix to begin.' : S.paused ? 'Paused. No deposits until you resume.' : `Next: ${usd(+S.monthly)} on ${when(S.next_deposit)}`;
-  document.querySelectorAll('.live, #controls').forEach(e => e.hidden = !ready);
+  document.querySelectorAll('.live, #controls').forEach(e => e.hidden = !ready || (real && e.classList.contains('made')));
   $('skip').textContent = S.skip ? 'Undo skip' : 'Skip next'; $('skip').hidden = S.paused;
   $('pause').textContent = S.paused ? 'Resume' : 'Pause';
   if (form) { if (ready) $('monthly').value = S.monthly; $('mix').value = S.mix; }
@@ -155,7 +170,7 @@ async function call(name, data = {}, times = 1) {
   let error = '';
   try {
     for (let i = 0; i < times && !error; i++) {
-      const r = await fetch('/api/' + name, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+      const r = await fetch(`/api/${mode}/${name}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
       const j = await r.json(); error = j.error || '';
       if (j.day) S = j;
     }
@@ -166,7 +181,7 @@ async function call(name, data = {}, times = 1) {
   return !error;
 }
 
-$('plan').onsubmit = e => { e.preventDefault(); call('setup', {monthly: $('monthly').value, mix: $('mix').value}); };
+$('plan').onsubmit = e => { e.preventDefault(); call('setup', {monthly: $('monthly').value, mix: $('mix').value, ...(mode === 'real' && {start: $('start').value})}); };
 $('once').onsubmit = async e => { e.preventDefault(); if (await call('deposit', {dollars: $('extra').value})) $('extra').value = ''; };
 $('month').onclick = () => call('advance');
 $('year').onclick = () => call('advance', {}, 12);
@@ -176,7 +191,16 @@ $('pause').onclick = () => call('pause', {on: !S.paused});
 $('reset').onclick = () => { if (confirm('Erase this practice account and start over?')) call('reset'); };
 $('years').oninput = $('monthly').oninput = () => S && future();
 addEventListener('resize', () => S && draw());
-fetch('/api/state').then(r => r.json()).then(s => { S = s; show(true); }).catch(() => { $('error').hidden = false; $('error').textContent = 'Can\u2019t load your account. Restart the app and reload this page.'; });
+async function load() {
+  if (busy) return;
+  busy = true; let error = '';
+  try { S = await (await fetch(`/api/${mode}/state`)).json(); error = S.error || ''; }
+  catch { error = 'Can\u2019t load your account. Restart the app and reload this page.'; }
+  busy = false; $('error').hidden = !error; $('error').textContent = error;
+  if (S) show(true);
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { if (!busy) { mode = b.dataset.mode; localStorage.setItem('mode', mode); load(); } });
+load();
 </script>
 </body>
 </html>

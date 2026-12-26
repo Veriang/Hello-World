@@ -7,10 +7,12 @@ from pathlib import Path
 
 from . import paper
 from .engine import Halted
+from .real import Real
 
+MODES = {"real": Real, "practice": paper.Paper}
 PAGE = Path(__file__).with_name("app.html")
 ACTIONS = {
-    "setup": lambda a, d: a.setup(d.get("monthly"), d.get("mix")),
+    "setup": lambda a, d: a.setup(d.get("monthly"), d.get("mix"), **({"start": d.get("start")} if "start" in d else {})),
     "deposit": lambda a, d: a.deposit(d.get("dollars")),
     "pause": lambda a, d: a.pause(d.get("on") is True),
     "skip": lambda a, d: a.skip(d.get("on") is True),
@@ -21,6 +23,26 @@ ACTIONS = {
 
 def make_server(folder, port=8000):
     lock = threading.Lock()
+
+    def place(mode):
+        # The practice account came first, so it keeps its original location.
+        return Path(folder) / "real" if mode == "real" else Path(folder)
+
+    def run(mode, name, data):
+        """Do one thing, then return (error or None, the account's state)."""
+        error = None
+        with lock:
+            if name == "reset":
+                paper.reset(place(mode))
+            with paper.open_account(place(mode), MODES[mode]) as account:
+                try:
+                    if name in ACTIONS:
+                        ACTIONS[name](account, data)
+                    elif name == "state" and mode == "real":
+                        account.update()
+                except (paper.UserError, Halted) as e:
+                    error = str(e)
+                return error, {**account.state(), "mode": mode}
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
@@ -49,17 +71,16 @@ def make_server(folder, port=8000):
                 return
             if self.path == "/":
                 self.reply(200, PAGE.read_bytes(), "text/html")
-            elif self.path == "/api/state":
-                with lock, paper.open_account(folder) as account:
-                    state = account.state()
-                self.reply(200, state)
+            elif self.path in ("/api/real/state", "/api/practice/state"):
+                error, state = run(self.path.split("/")[2], "state", {})
+                self.reply(200, {**state, **({"error": error} if error else {})})
             else:
                 self.reply(404, {"error": "Not found."})
 
         def do_POST(self):
             if not self.local():
                 return
-            name = self.path.removeprefix("/api/")
+            mode, _, name = self.path[len("/api/"):].partition("/")
             # Browsers won't let another site send JSON here without permission we never give.
             if self.headers.get("Content-Type") != "application/json":
                 return self.reply(415, {"error": "Expected JSON."})
@@ -72,19 +93,9 @@ def make_server(folder, port=8000):
                     raise ValueError
             except ValueError:
                 return self.reply(400, {"error": "Bad request."})
-            if name != "reset" and name not in ACTIONS:
+            if mode not in MODES or name != "reset" and name not in ACTIONS:
                 return self.reply(404, {"error": "Not found."})
-            error = None
-            with lock:
-                if name == "reset":
-                    paper.reset(folder)
-                with paper.open_account(folder) as account:
-                    try:
-                        if name != "reset":
-                            ACTIONS[name](account, data)
-                    except (paper.UserError, Halted) as e:
-                        error = str(e)
-                    state = account.state()
+            error, state = run(mode, name, data)
             self.reply(400 if error else 200, {**state, **({"error": error} if error else {})})
 
         def log_message(self, *args):

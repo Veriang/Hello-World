@@ -109,12 +109,12 @@ def ask(tmp_path):
 def test_web_flow(ask):
     js = {"Content-Type": "application/json"}
     assert ask("GET", "/")[0] == 200
-    assert ask("POST", "/api/advance", {}, **js)[0] == 400
-    assert ask("POST", "/api/setup", {"monthly": "50", "mix": "100"}, **js)[0] == 200
-    assert json.loads(ask("POST", "/api/advance", {}, **js)[1])["put_in"] == 50
-    assert json.loads(ask("POST", "/api/reset", {}, **js)[1])["monthly"] == ""
+    assert ask("POST", "/api/practice/advance", {}, **js)[0] == 400
+    assert ask("POST", "/api/practice/setup", {"monthly": "50", "mix": "100"}, **js)[0] == 200
+    assert json.loads(ask("POST", "/api/practice/advance", {}, **js)[1])["put_in"] == 50
+    assert json.loads(ask("POST", "/api/practice/reset", {}, **js)[1])["monthly"] == ""
 
 
 def test_other_websites_are_refused(ask):
-    assert ask("GET", "/api/state", Host="evil.example")[0] == 403
-    assert ask("POST", "/api/reset", {}, **{"Content-Type": "text/plain"})[0] == 415
+    assert ask("GET", "/api/practice/state", Host="evil.example")[0] == 403
+    assert ask("POST", "/api/practice/reset", {}, **{"Content-Type": "text/plain"})[0] == 415

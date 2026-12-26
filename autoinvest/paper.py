@@ -79,11 +79,16 @@ class Paper:
         return {s: Decimal(p) for s, p in self.db.execute("SELECT symbol, price FROM prices")}
 
     def _put_in(self):
-        return sum((Decimal(d) for d, in self.db.execute("SELECT dollars FROM deposits")), Decimal(0))
+        return self._total("kind NOT LIKE '% dividend'")
 
-    def _shares(self):
+    def _total(self, which):
+        rows = self.db.execute(f"SELECT dollars FROM deposits WHERE {which}")
+        return sum((Decimal(d) for d, in rows), Decimal(0))
+
+    def _shares(self, before="9999"):
         held = {}
-        for s, d, p in self.db.execute("SELECT symbol, dollars, price FROM fills WHERE status = 'filled'"):
+        q = "SELECT symbol, dollars, price FROM fills WHERE status = 'filled' AND day < ?"
+        for s, d, p in self.db.execute(q, (before,)):
             held[s] = held.get(s, Decimal(0)) + Decimal(d) / Decimal(p)
         return held
 
@@ -94,7 +99,7 @@ class Paper:
     # Broker interface used by the engine
     def cash(self):
         spent = (Decimal(d) for d, in self.db.execute("SELECT dollars FROM fills WHERE status = 'filled'"))
-        return self._put_in() - sum(spent, Decimal(0))
+        return self._total("1") - sum(spent, Decimal(0))
 
     def submit(self, order_id, symbol, amount):
         prices = self._prices()
@@ -166,8 +171,9 @@ class Paper:
         )
 
     def _invest(self):
-        # The limit leaves room for one full deposit plus leftover cents.
-        cfg = Config(MIXES[self._get("mix")], Decimal(0), Decimal(1), MAX_DEPOSIT * 2)
+        # The limit leaves room for one full deposit, leftover cents and any dividends.
+        limit = MAX_DEPOSIT * 2 + self._total("kind LIKE '% dividend'")
+        cfg = Config(MIXES[self._get("mix")], Decimal(0), Decimal(1), limit)
         try:
             engine.run_once(self, cfg, self.journal)
         finally:
@@ -186,7 +192,7 @@ class Paper:
         rows = self.db.execute(
             "SELECT day, kind, dollars, '' AS price, 0 AS sort, id AS n FROM deposits UNION ALL "
             "SELECT day, symbol, dollars, price, 1, rowid FROM fills WHERE status = 'filled' "
-            "ORDER BY 1 DESC, 5 DESC, 6 DESC LIMIT 200"
+            "ORDER BY 1 DESC, 5 DESC, 6 DESC LIMIT 5000"
         )
         return {
             "day": day.isoformat(),
@@ -218,5 +224,5 @@ def reset(folder):
         (Path(folder) / name).unlink(missing_ok=True)
 
 
-def open_account(folder):
-    return closing(Paper(folder))
+def open_account(folder, kind=Paper):
+    return closing(kind(folder))
