@@ -121,7 +121,7 @@ function draw() {
   const C = S.chart, svg = $('svg'), many = C.length > 1 && S.put_in > 0;
   $('chart').hidden = !many; $('empty').hidden = many; $('tip').hidden = true;
   if (!many) { $('empty').textContent = S.mode === 'real' ? (S.monthly ? 'Your chart starts after your first deposit.' : 'Start now, or in the past to see how your plan would really have done.') : S.monthly ? 'Move ahead a couple of months to see your chart.' : 'Set your monthly plan, then move ahead a month to see your first deposit invested.'; return; }
-  const W = svg.clientWidth, H = 240, L = 58, R = 10, T = 10, B = 26;
+  const W = svg.clientWidth, H = 240, L = 70, R = 10, T = 10, B = 26;
   const max = Math.max(...C.flatMap(p => [p.value, p.put_in])), pow = 10 ** Math.floor(Math.log10(max / 3));
   const step = [1, 2, 5, 10].map(k => k * pow).find(s => s * 4 >= max), top = Math.ceil(max / step) * step;
   const x = i => L + i * (W - L - R) / (C.length - 1), y = v => H - B - v / top * (H - T - B);
