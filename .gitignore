@@ -1,0 +1,7 @@
+# Personal settings and records: this repository is public.
+config.json
+*.db
+*.db.lock
+.env
+__pycache__/
+.pytest_cache/

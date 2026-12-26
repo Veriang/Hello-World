@@ -1,0 +1,6 @@
+{
+  "funds": {"REPLACE_ME": "1.0"},
+  "cash_buffer": "0.00",
+  "min_order": "1.00",
+  "max_per_run": "500.00"
+}
