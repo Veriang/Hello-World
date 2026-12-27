@@ -23,6 +23,17 @@ Then open http://localhost:8000. Your practice account is saved in
 
 Run the tests with `python3 -m pytest` (needs pytest).
 
+### Alpaca practice account
+
+Places the monthly plan in an Alpaca paper account, at most once a month. Keys
+are saved in `~/.config/autoinvest/`, outside this repository.
+
+```bash
+python3 -m autoinvest.alpaca connect
+python3 -m autoinvest.alpaca invest --monthly 100 --mix 80
+python3 -m autoinvest.alpaca status
+```
+
 There is also a command-line projection using your own funds:
 
 ```bash

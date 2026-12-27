@@ -15,6 +15,13 @@ FIRST = datetime(2007, 9, 1, tzinfo=timezone.utc)
 MAC_CERTS = "/etc/ssl/cert.pem"  # Python from python.org doesn't find these by itself
 
 
+def tls():
+    context = ssl.create_default_context()
+    if os.path.exists(MAC_CERTS):
+        context.load_verify_locations(MAC_CERTS)
+    return context
+
+
 class PricesUnavailable(Exception):
     pass
 
@@ -46,11 +53,8 @@ def fetch(symbol):
     now = datetime.now(timezone.utc)
     url = URL.format(symbol, int(FIRST.timestamp()), int(now.timestamp()) + 86400)
     try:
-        context = ssl.create_default_context()
-        if os.path.exists(MAC_CERTS):
-            context.load_verify_locations(MAC_CERTS)
         request = urllib.request.Request(url, headers={"User-Agent": "autoinvest"})
-        with urllib.request.urlopen(request, timeout=20, context=context) as response:
+        with urllib.request.urlopen(request, timeout=20, context=tls()) as response:
             return parse(json.load(response))
     except (OSError, ValueError, KeyError, IndexError, TypeError, ArithmeticError) as e:
         raise PricesUnavailable(f"Couldn't get prices for {symbol}: {e}") from e
