@@ -129,3 +129,10 @@ def test_keys_are_private_and_only_used_with_the_paper_account(tmp_path):
     assert load(path).base == "https://paper-api.alpaca.markets"
     with pytest.raises(UserError, match="connect"):
         load(tmp_path / "missing.json")
+
+
+def test_cloud_mode_sends_no_keys_and_stays_on_paper(monkeypatch):
+    monkeypatch.setenv("AUTOINVEST_KEYS", "proxy")
+    client = load()
+    assert client.base == "https://paper-api.alpaca.markets"
+    assert not any("APCA" in name for name in client.headers)

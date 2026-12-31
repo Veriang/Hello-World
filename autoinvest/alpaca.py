@@ -6,6 +6,9 @@
 
 Only the paper address is used, and Alpaca's live keys don't work there. Order
 ids name the month and fund, so running this twice never buys twice.
+
+In a Claude cloud session that has the keys saved as a network secret, set
+AUTOINVEST_KEYS=proxy: requests go out without keys and the proxy adds them.
 """
 import argparse
 import getpass
@@ -34,7 +37,9 @@ class NoRedirects(urllib.request.HTTPRedirectHandler):
 class Alpaca:
     def __init__(self, key, secret, base=PAPER):
         self.base = base
-        self.headers = {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret, "Content-Type": "application/json"}
+        self.headers = {"Content-Type": "application/json"}
+        if key:
+            self.headers.update({"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret})
         self.open = urllib.request.build_opener(NoRedirects, urllib.request.HTTPSHandler(context=tls())).open
 
     def call(self, path, body=None):
@@ -87,6 +92,8 @@ def save_keys(key, secret, path=KEYS):
 
 
 def load(path=KEYS):
+    if os.environ.get("AUTOINVEST_KEYS") == "proxy":
+        return Alpaca(None, None)
     try:
         keys = json.loads(path.read_text())
         return Alpaca(keys["key"], keys["secret"])
